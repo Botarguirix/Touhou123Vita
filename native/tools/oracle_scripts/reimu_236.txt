@@ -1,0 +1,24 @@
+# 236B/C en el suelo y j236B/C cerca del muñeco (empieza tarde para no caer en la presentación).
+300-302 down
+303-305 down
+303-305 right
+306-308 right
+309-311 x
+520-522 down
+523-525 down
+523-525 right
+526-528 right
+529-531 c
+760-800 right
+900-902 up
+914-916 down
+917-919 down
+917-919 right
+920-922 right
+923-925 x
+1150-1152 up
+1164-1166 down
+1167-1169 down
+1167-1169 right
+1170-1172 right
+1173-1175 c

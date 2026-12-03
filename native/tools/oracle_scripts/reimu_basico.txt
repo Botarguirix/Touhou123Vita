@@ -1,0 +1,21 @@
+# Reimu: movimiento básico y normales. Fotogramas desde el inicio del combate (1900).
+0-90 right        # caminar adelante
+100-190 left      # caminar atrás
+200-260 down      # agacharse
+280-283 up        # salto vertical
+360-363 up        # salto adelante
+360-375 right
+440-443 up        # salto atrás
+440-455 left
+520-523 z         # 5A
+532-535 z         # 5AA
+544-547 z         # 5AAA
+556-559 z         # 5AAAA
+650-660 down      # 2A
+652-655 z
+750-760 right     # 6A
+752-755 z
+850-853 up        # j5A
+875-878 z
+1000-1003 x       # 5B
+1100-1103 c       # 5C

@@ -1,0 +1,21 @@
+# Reimu cuerpo a cuerpo contra el muñeco de Práctica (fotogramas desde 1900).
+# Se acerca caminando hasta tocarlo y prueba la cadena de A y los normales cercanos.
+0-80 right        # caminar hasta el muñeco (320 px a 4,5 px/paso)
+120-123 z         # 5A
+132-135 z         # 5AA
+144-147 z         # 5AAA
+156-159 z         # 5AAAA
+400-430 right     # volver a pegarse
+460-463 z         # 5A suelto
+600-630 right
+650-660 down      # 2A cerca
+652-655 z
+800-830 right
+850-860 right     # 6A cerca
+852-855 z
+1000-1030 right
+1050-1053 up      # salto vertical y j.A encima
+1068-1071 z
+1250-1280 right
+1300-1303 z       # 5A y luego 5AA (cadena corta)
+1312-1315 z

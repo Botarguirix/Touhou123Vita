@@ -1,0 +1,37 @@
+# Reimu: dash adelante/atrás y 5A a distancias decrecientes (umbral cerca/lejos).
+0-2 right
+8-40 right      # 66 mantenido
+120-122 right
+128-130 right    # 66 corto (toque)
+220-222 left
+228-230 left     # 44 (dash atrás)
+330-332 left
+338-360 left
+460-465 right
+468-470 z
+505-510 right
+513-515 z
+550-555 right
+558-560 z
+595-600 right
+603-605 z
+640-645 right
+648-650 z
+685-690 right
+693-695 z
+730-735 right
+738-740 z
+775-780 right
+783-785 z
+820-825 right
+828-830 z
+865-870 right
+873-875 z
+910-915 right
+918-920 z
+955-960 right
+963-965 z
+1000-1005 right
+1008-1010 z
+1045-1050 right
+1053-1055 z

@@ -1,0 +1,9 @@
+# Reimu salta por encima del muñeco, queda a su derecha y lo lanza hacia la izquierda con
+# 6A (lejos de la pared) para ver el derribo completo. Fotogramas desde 1900.
+0-62 right        # caminar hasta tocar al muñeco
+100-103 up        # salto adelante por encima
+100-115 right
+200-210 left      # ahora "adelante" es la izquierda: 6A
+202-205 z
+500-503 x         # 5B hacia la izquierda (proyectil) cuando el muñeco ya se levantó
+700-703 c         # 5C

@@ -37,10 +37,10 @@ def compile_one(src: Path, obj: Path, flags: list[str], deps: list[Path]) -> str
     return f"{src.name}:\n{run.stderr}" if run.returncode else None
 
 
-def build(jobs: int, packed: bool = False) -> Path:
+def build(jobs: int, packed: bool = False, watch: bool = False) -> Path:
     gen = ROOT / "artifacts/recomp" / SHA / "gen"
     # --packed-textures: the Vita's deflated texture storage, to test it on PC (own objects)
-    out = ROOT / "artifacts/recomp" / SHA / ("host-packed" if packed else "host")
+    out = ROOT / "artifacts/recomp" / SHA / ("host-watch" if watch else "host-packed" if packed else "host")
     out.mkdir(parents=True, exist_ok=True)
     if not (gen / "table.c").exists():
         raise SystemExit("run recomp/lift_all.py first")
@@ -52,7 +52,13 @@ def build(jobs: int, packed: bool = False) -> Path:
                   "-IC:/msys64/ucrt64/include/freetype2"]  # glyph.c (Codex T8)
     if packed:
         host_flags.append("-DT123_PACKED_TEXTURES")
-    tasks = [(src, gen / (src.stem + ".o"), gen_flags, header + [gen / "lifted.h"])
+    gen_out = gen
+    if watch:  # --watch: own objects, with line info to map stores back to guest code
+        gen_flags += ["-DT123_WATCH", "-g1"]
+        host_flags.append("-DT123_WATCH")
+        gen_out = out / "gen"
+        gen_out.mkdir(exist_ok=True)
+    tasks = [(src, gen_out / (src.stem + ".o"), gen_flags, header + [gen / "lifted.h"])
              for src in sorted(gen.glob("unit_*.c")) + [gen / "table.c"]]
     tasks += [(src, out / (src.stem + ".o"), host_flags, header + [HOST / "win32.h"])
               for src in sorted(HOST.glob("*.c")) + [RUNTIME / "guest.c"]]
@@ -75,8 +81,9 @@ def main() -> None:
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--packed-textures", action="store_true", help="store textures deflated, as on the Vita")
+    parser.add_argument("--watch", action="store_true", help="report stores into T123_WATCH ranges (host-watch/)")
     args = parser.parse_args()
-    exe = build(args.jobs, args.packed_textures)
+    exe = build(args.jobs, args.packed_textures, args.watch)
     print(f"built {exe}")
     if args.run:
         workdir = ROOT / "artifacts/recomp" / SHA / "run"

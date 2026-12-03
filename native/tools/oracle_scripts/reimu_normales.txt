@@ -1,0 +1,32 @@
+# Normales restantes de Reimu y pruebas de D (fotogramas desde 1900).
+0-75 right
+120-132 down      # 3A
+120-132 right
+122-124 z
+260-262 right     # 66A
+268-290 right
+274-276 z
+430-442 down      # 2B
+432-434 x
+580-592 right     # 6B
+582-584 x
+740-752 down      # 2C
+742-744 c
+900-912 right     # 6C
+902-904 c
+1060-1063 up      # j2A
+1072-1082 down
+1074-1076 z
+1220-1223 up      # j6A
+1232-1242 right
+1234-1236 z
+1380-1383 up      # j8A
+1392-1402 up
+1394-1396 z
+1540-1543 up      # j5B
+1554-1556 x
+1700-1703 up      # j5C
+1714-1716 c
+1870-1873 a       # ¿D? (tecla a)
+1960-1963 s       # ¿D? (tecla s)
+2050-2053 d       # ¿D? (tecla d)

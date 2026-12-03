@@ -198,7 +198,15 @@ int render_pump_events(void) {
 
 /* T123_PRESS="first-last:scancode[,...]" holds an SDL scancode down during those
    presented frames, so runs can be scripted without a person at the window. */
+int state_trace_replay_keys(int keys[8]);
 static void scripted_keys(uint8_t dik[256]) {
+    int k[8];
+    if (state_trace_replay_keys(k)) { /* T123_KEYS_FROM, during a battle (threads.c) */
+        static const uint8_t button[6] = {0x2C, 0x2D, 0x2E, 0x1E, 0x1F, 0x20}; /* z x c a s d */
+        if (k[0]) dik[k[0] < 0 ? 0xCB : 0xCD] = 0x80;
+        if (k[1]) dik[k[1] < 0 ? 0xC8 : 0xD0] = 0x80;
+        for (int i = 0; i < 6; i++) if (k[2 + i] > 0) dik[button[i]] = 0x80;
+    } /* and T123_PRESS too: the menus before the battle */
     const char *p = getenv("T123_PRESS");
     while (p && *p) {
         unsigned long long first, last;

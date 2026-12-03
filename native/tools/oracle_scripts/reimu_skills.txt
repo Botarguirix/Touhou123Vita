@@ -1,0 +1,89 @@
+# Habilidades de Reimu con B y C, en el suelo y en el aire (fotogramas desde 1900).
+60-62 down
+63-65 down
+63-65 right
+66-68 right
+69-71 x   # 236x
+260-262 down
+263-265 down
+263-265 right
+266-268 right
+269-271 c   # 236c
+460-462 down
+463-465 down
+463-465 left
+466-468 left
+469-471 x   # 214x
+660-662 down
+663-665 down
+663-665 left
+666-668 left
+669-671 c   # 214c
+860-862 right
+863-865 down
+866-868 down
+866-868 right
+869-871 x   # 623x
+1060-1062 right
+1063-1065 down
+1066-1068 down
+1066-1068 right
+1069-1071 c   # 623c
+1260-1262 left
+1263-1265 down
+1266-1268 down
+1266-1268 left
+1269-1271 x   # 421x
+1460-1462 left
+1463-1465 down
+1466-1468 down
+1466-1468 left
+1469-1471 c   # 421c
+1660-1662 up   # salto y j236x
+1674-1676 down
+1677-1679 down
+1677-1679 right
+1680-1682 right
+1683-1685 x
+1860-1862 up   # salto y j236c
+1874-1876 down
+1877-1879 down
+1877-1879 right
+1880-1882 right
+1883-1885 c
+2060-2062 up   # salto y j214x
+2074-2076 down
+2077-2079 down
+2077-2079 left
+2080-2082 left
+2083-2085 x
+2260-2262 up   # salto y j214c
+2274-2276 down
+2277-2279 down
+2277-2279 left
+2280-2282 left
+2283-2285 c
+2460-2462 up   # salto y j623x
+2474-2476 right
+2477-2479 down
+2480-2482 down
+2480-2482 right
+2483-2485 x
+2660-2662 up   # salto y j623c
+2674-2676 right
+2677-2679 down
+2680-2682 down
+2680-2682 right
+2683-2685 c
+2860-2862 up   # salto y j421x
+2874-2876 left
+2877-2879 down
+2880-2882 down
+2880-2882 left
+2883-2885 x
+3060-3062 up   # salto y j421c
+3074-3076 left
+3077-3079 down
+3080-3082 down
+3080-3082 left
+3083-3085 c

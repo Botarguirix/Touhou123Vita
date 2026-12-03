@@ -525,7 +525,13 @@ x87_t x87_round_pc(Cpu *c, x87_t v) {
 
 double x87_round24_slow(Cpu *c, double v) { return round24(c, v); }
 #ifndef T123_X87_INLINE_BIG
-void x87_fst_m32(Cpu *c, uint32_t a, int pop) { x87_fst_m32_inl(c, a, pop); }
+void x87_fst_m32(Cpu *c, uint32_t a, int pop) {
+    x87_fst_m32_inl(c, a, pop);
+#ifdef T123_WATCH /* the caller is the generated store */
+    if (a - guest_watch_lo[0] < guest_watch_n[0] || a - guest_watch_lo[1] < guest_watch_n[1])
+        guest_watch_at(a, 4, rd32(a), __builtin_return_address(0));
+#endif
+}
 void x87_fst_m64(Cpu *c, uint32_t a, int pop) { x87_fst_m64_inl(c, a, pop); }
 void x87_arith(Cpu *c, int op, unsigned dst, x87_t src, int pop) { x87_arith_inl(c, op, dst, src, pop); }
 #endif

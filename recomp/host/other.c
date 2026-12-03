@@ -300,8 +300,16 @@ API(GetTextMetricsA) {
     wr32(tm + 4, (uint32_t)ascent);
     wr32(tm + 8, (uint32_t)(cell - ascent));
     wr32(tm + 12, (uint32_t)(height < 0 ? cell + height : 0)); /* internal leading */
-    wr32(tm + 20, (uint32_t)((cell * 1000 / 1448) / 2));        /* half-width average */
-    wr32(tm + 24, (uint32_t)(cell * 1000 / 1448));
+    int ave = (cell * 1000 / 1448) / 2, max = cell * 1000 / 1448; /* estimate from the em */
+    if (glyphs_ready()) {
+        /* the widths the game lays text out with must be the advances GetGlyphOutlineA reports:
+           a digit for the average, a full-width kana for the maximum */
+        GlyphMetrics digit, kana;
+        if (glyph_gray4(height, weight, '0', &digit, NULL, 0) != 0xFFFFFFFFu && digit.cell_inc_x > 0) ave = digit.cell_inc_x;
+        if (glyph_gray4(height, weight, 0x3042, &kana, NULL, 0) != 0xFFFFFFFFu && kana.cell_inc_x > 0) max = kana.cell_inc_x;
+    }
+    wr32(tm + 20, (uint32_t)ave);        /* half-width average */
+    wr32(tm + 24, (uint32_t)max);
     wr32(tm + 28, (uint32_t)weight);
     wr8(tm + 45, 0x20); wr8(tm + 46, 0xFC); wr8(tm + 47, 0x3F); wr8(tm + 48, 0x20); /* first/last/default/break */
     wr8(tm + 52, 128);                                           /* SHIFTJIS_CHARSET */

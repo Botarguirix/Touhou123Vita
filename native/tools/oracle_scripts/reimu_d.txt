@@ -1,0 +1,26 @@
+# Movimientos con D (tecla a) de Reimu (fotogramas desde 1900).
+0-3 a             # D solo en el suelo
+80-110 a          # 6D mantenido
+80-110 right
+200-203 a         # 4D
+200-203 left
+320-323 a         # 8D (salto alto)
+320-323 up
+470-473 a         # 9D
+470-473 up
+470-473 right
+640-643 a         # 7D
+640-643 up
+640-643 left
+820-823 up        # salto y 6D en el aire (dash aéreo)
+835-838 a
+835-838 right
+990-993 up        # salto y 4D en el aire
+1005-1008 a
+1005-1008 left
+1160-1163 up      # salto y vuelo hacia arriba (8D mantenido)
+1175-1215 a
+1175-1215 up
+1330-1333 up      # salto y vuelo hacia delante (6D mantenido)
+1345-1385 a
+1345-1385 right

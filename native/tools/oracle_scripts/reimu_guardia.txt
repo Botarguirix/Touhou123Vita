@@ -1,0 +1,20 @@
+# Guardia: mantener atrás (guardia de pie) y a ratos abajo-atrás (agachada) contra la IA de Sanae
+0-7000 left
+600-800 down
+1200-1400 down
+1800-2000 down
+2400-2600 down
+3000-3200 down
+3600-3800 down
+4200-4400 down
+4800-5000 down
+5400-5600 down
+6000-6200 down
+6600-6800 down
+300-303 up
+1200-1203 up
+2100-2103 up
+3000-3003 up
+3900-3903 up
+4800-4803 up
+5700-5703 up

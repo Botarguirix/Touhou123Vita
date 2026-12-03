@@ -10,6 +10,8 @@
  *           "invalid parameter" (0x81ff70). */
 #include "win32.h"
 
+#include <stdlib.h>
+
 #include <stdio.h>
 #include <string.h>
 
@@ -133,7 +135,57 @@ static void trim_list_checked(Cpu *c) {
     trim_list_original(c);
 }
 
+/* State trace (threads.c): the battle manager's update is entry 3 of its vtable, called
+   once per logic step for the whole battle, round intro included (measured on PC in
+   story mode: vtable 0x858934, entry 0x480e00; 0x8588EC is the base class and is never
+   called). Each mode may have its own subclass, so the entry is hooked from the live
+   object's vtable, for up to four different ones. The state is sampled after the
+   update returns. */
+enum { BM_HOOKS = 4 };
+static uint32_t bm_addr[BM_HOOKS];
+static GuestFn bm_orig[BM_HOOKS];
+void state_trace_sample(uint32_t mgr);
+void state_trace_before(uint32_t mgr);
+#define BM(i) static void bm_w##i(Cpu *c) { uint32_t self = c->ecx.d; state_trace_before(self); bm_orig[i](c); state_trace_sample(self); }
+BM(0) BM(1) BM(2) BM(3)
+static void (*const bm_w[BM_HOOKS])(Cpu *) = {bm_w0, bm_w1, bm_w2, bm_w3};
+void battle_update_hook(uint32_t mgr) {
+    uint32_t a = rd32(rd32(mgr) + 12);
+    for (unsigned i = 0; i < BM_HOOKS; i++) {
+        if (bm_addr[i] == a) return;
+        if (!bm_addr[i]) {
+            if (!(bm_orig[i] = guest_lifted(a))) return;
+            bm_addr[i] = a;
+            guest_intercept(a, bm_w[i]);
+            trace("# state trace: battle update %08x (vtable %08x) hooked", a, rd32(mgr));
+            return;
+        }
+    }
+}
+
+/* T123_BOXDUMP (threads.c): the boxes as the battle's hit check finds them: 0x482820 (called through a vtable, so it can be intercepted; it calls 0x47D0D0 directly) */
+static GuestFn hit_check_original;
+void state_trace_boxdump(void);
+void state_trace_listdump(uint32_t mgr);
+static void hit_check_dump(Cpu *c) {
+    state_trace_boxdump();
+    state_trace_listdump(c->ecx.d);
+    hit_check_original(c);
+}
+
+/* T123_SELOG (threads.c): every sound the game plays, 0x43E1E0 playSEWaveBuffer(int id) (cdecl) */
+static GuestFn se_original;
+void state_trace_note_se(uint32_t id);
+static void se_logged(Cpu *c) {
+    state_trace_note_se(rd32(c->esp.d + 4));
+    se_original(c);
+}
+
 void game_checks_init(void) {
+    if (getenv("T123_SELOG") && (se_original = guest_lifted(0x0043E1E0u)))
+        guest_intercept(0x0043E1E0u, se_logged);
+    if ((getenv("T123_BOXDUMP") || getenv("T123_LISTDUMP")) && (hit_check_original = guest_lifted(0x00482820u)))
+        guest_intercept(0x00482820u, hit_check_dump);
     pattern_field_original = guest_lifted(0x00489610u);
     if (pattern_field_original)
         guest_intercept(0x00489610u, pattern_field_checked);

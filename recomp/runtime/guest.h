@@ -104,9 +104,19 @@ static inline uint8_t rd8(uint32_t a) { return *G(a); }
 static inline uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, G(a), 2); return v; }
 static inline uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, G(a), 4); return v; }
 static inline uint64_t rd64(uint32_t a) { uint64_t v; memcpy(&v, G(a), 8); return v; }
+/* T123_WATCH (build_host.py --watch): stores into the watched ranges are reported with
+   the host address of the store, which tools map back to the guest instruction. */
+#ifdef T123_WATCH
+extern uint32_t guest_watch_lo[2], guest_watch_n[2];
+void guest_watch_hit(uint32_t a, unsigned size, uint32_t v);
+void guest_watch_at(uint32_t a, unsigned size, uint32_t v, const void *pc);
+#define WATCH(a, size, v) do { if ((uint32_t)(a) - guest_watch_lo[0] < guest_watch_n[0] ||     (uint32_t)(a) - guest_watch_lo[1] < guest_watch_n[1]) guest_watch_hit((a), (size), (v)); } while (0)
+#else
+#define WATCH(a, size, v) ((void)0)
+#endif
 static inline void wr8(uint32_t a, uint8_t v) { *G(a) = v; }
-static inline void wr16(uint32_t a, uint16_t v) { memcpy(G(a), &v, 2); }
-static inline void wr32(uint32_t a, uint32_t v) { memcpy(G(a), &v, 4); }
+static inline void wr16(uint32_t a, uint16_t v) { WATCH(a, 2, v); memcpy(G(a), &v, 2); }
+static inline void wr32(uint32_t a, uint32_t v) { WATCH(a, 4, v); memcpy(G(a), &v, 4); }
 static inline void wr64(uint32_t a, uint64_t v) { memcpy(G(a), &v, 8); }
 
 static inline void push32(Cpu *c, uint32_t v) { c->esp.d -= 4; wr32(c->esp.d, v); }
