@@ -3,6 +3,7 @@
  * render/sampler/stage state, effects. Rendering goes through render.h; this file
  * owns the COM surface and the guest-visible data (caps, descriptors, locks). */
 #include "com.h"
+#include "dxt.h"
 #include "render.h"
 
 #include <math.h>
@@ -200,6 +201,82 @@ static PackJob jobs[MAX_JOBS];
 static unsigned job_head, job_tail, pending_bytes;
 static pthread_cond_t job_ready = PTHREAD_COND_INITIALIZER;
 
+#ifdef __vita__
+/* v27: texture cache on the memory card. The game hands over finished pixels, not file
+   names, so each texture is identified by a hash of its pixels, size and format; its
+   DXT5 blocks are kept in ux0:data/touhou123vita/texcache/ and read back instead of
+   encoded on later loads (this run or any later one). Built only from the user's own
+   files, on their card. nocache.txt turns it off; deleting the folder rebuilds it. */
+#include <sys/stat.h>
+static uint64_t texture_hash(const uint8_t *p, size_t n, uint32_t w, uint32_t h, uint32_t fmt) {
+    uint64_t a = 0x9E3779B97F4A7C15ull ^ w, b = 0xC2B2AE3D27D4EB4Full ^ ((uint64_t)h << 32 | fmt);
+    const uint32_t *q = (const uint32_t *)p;
+    for (size_t i = 0, words = n / 4; i < words; i += 2) {
+        a = (a ^ q[i]) * 0x100000001B3ull;
+        b = (b ^ (i + 1 < words ? q[i + 1] : 0)) * 0x100000001B3ull;
+    }
+    return a ^ (b >> 1) ^ (b << 31);
+}
+static void dxt_cached_encode(const uint8_t *raw, uint32_t w, uint32_t h, uint32_t fmt, uint8_t *blocks) {
+    static int state = -1;
+    static uint64_t hits, misses, read_us, encode_us, write_us, report_at;
+    const char *dir = "ux0:data/touhou123vita/texcache";
+    if (state < 0) {
+        /* off by default: v27/v28 with it never finished loading a stage (cause not found);
+           texcache.txt turns it on for testing */
+        FILE *f = fopen("ux0:data/touhou123vita/texcache.txt", "rb");
+        state = f != NULL;
+        if (f) fclose(f);
+        if (state) mkdir(dir, 0777);
+        trace("# texture cache: %s", state ? "on (texcache.txt)" : "off (texcache.txt turns it on)");
+    }
+    size_t bytes = (size_t)w * h;
+    uint64_t t0 = platform_ticks_us();
+    char path[160];
+    path[0] = 0;
+    if (state) {
+        uint64_t k = texture_hash(raw, bytes * 4, w, h, fmt);
+        snprintf(path, sizeof path, "%s/%016llx_%ux%u.dxt", dir, (unsigned long long)k, w, h);
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            size_t got = fread(blocks, 1, bytes, f);
+            fclose(f);
+            if (got == bytes) {
+                hits++;
+                read_us += platform_ticks_us() - t0;
+                goto report;
+            }
+        }
+    }
+    {
+        uint64_t e0 = platform_ticks_us();
+        dxt5_encode_rows(raw, w * 4, w, h, fmt == 22, blocks);
+        uint64_t e1 = platform_ticks_us();
+        encode_us += e1 - e0;
+        misses++;
+        if (state) {
+            FILE *f = fopen(path, "wb");
+            if (f) {
+                size_t put = fwrite(blocks, 1, bytes, f);
+                fclose(f);
+                if (put != bytes) remove(path); /* card full: no half files */
+            }
+            write_us += platform_ticks_us() - e1;
+        }
+    }
+report:;
+    uint64_t now = platform_ticks_us();
+    if (now >= report_at) {
+        if (report_at && (hits || misses))
+            trace("# texture cache: %llu read from the card in %llu ms, %llu encoded in %llu ms (+%llu ms writing them)",
+                  (unsigned long long)hits, (unsigned long long)(read_us / 1000), (unsigned long long)misses,
+                  (unsigned long long)(encode_us / 1000), (unsigned long long)(write_us / 1000));
+        hits = misses = read_us = encode_us = write_us = 0;
+        report_at = now + 10000000;
+    }
+}
+#endif
+
 static void *pack_worker(void *arg) {
     (void)arg;
     for (;;) {
@@ -221,7 +298,29 @@ static void *pack_worker(void *arg) {
             platform_texture_free(packed);
         }
         pending_bytes -= job.bytes;
+#ifdef __vita__
+        int dxt = current && t->gen == job.gen && render_texture_dxt_ok(t) && w * h <= 1024 * 1024; /* v25 */
+#endif
         pthread_mutex_unlock(&texture_lock);
+#ifdef __vita__
+        if (dxt) { /* v25: DXT5 on this core and onto the GPU, off the game thread */
+            static uint8_t blocks[1024 * 1024]; /* the largest the background path takes */
+            static pthread_mutex_t blocks_lock = PTHREAD_MUTEX_INITIALIZER;
+            pthread_mutex_lock(&blocks_lock);
+            int big = w * h > 1024 * 1024; /* where v26 hung: say where it stops */
+            if (big) trace("# dxt worker: %ux%u encode", w, h);
+            dxt_cached_encode(job.raw, w, h, t->format, blocks);
+            if (big) trace("# dxt worker: %ux%u install", w, h);
+            render_gl_begin(); /* the GL lock before texture_lock, as upload() takes them */
+            pthread_mutex_lock(&texture_lock);
+            if (t->gen == job.gen)
+                render_texture_install_dxt(t, blocks);
+            pthread_mutex_unlock(&texture_lock);
+            render_gl_end();
+            if (big) trace("# dxt worker: %ux%u done", w, h);
+            pthread_mutex_unlock(&blocks_lock);
+        }
+#endif
         platform_texture_free(job.raw);
     }
     return NULL;
@@ -375,6 +474,10 @@ static void fill_caps(uint32_t p) {
     wr32(p + 0, 1);                                   /* DeviceType HAL */
     for (uint32_t off = 8; off <= 84; off += 4)       /* capability bit fields: all */
         wr32(p + off, 0xFFFFFFFFu);
+    /* TextureCaps without SQUAREONLY (0x20) and POW2 (0x2): with them the game made a
+       32x128 portrait 128x128 and spaced the character select strip by the texture
+       width, so only every fourth portrait was on screen */
+    wr32(p + 60, 0xFFFFFFFFu & ~0x22u);
     wr32(p + 88, 4096); wr32(p + 92, 4096);           /* MaxTextureWidth/Height */
     wr32(p + 100, 8192); wr32(p + 104, 8192);
     wr32(p + 108, 16);
@@ -421,18 +524,90 @@ API(Clear) {
     render_clear(ARG(c, 3), ARG(c, 4), *(float *)G(c->esp.d + 4 + 4 * 5), ARG(c, 6));
     ret_stdcall(c, S_OK, 7);
 }
-API(SetRenderState) { render_state(ARG(c, 1), ARG(c, 2)); ret_stdcall(c, S_OK, 3); }
+static int drawlog_active(void) {
+    static long long frame = -2;
+    if (frame == -2) frame = getenv("T123_DRAWLOG") ? atoll(getenv("T123_DRAWLOG")) : -1;
+    return (long long)d3d_frames == frame;
+}
+API(SetRenderState) {
+    if (drawlog_active()) trace("#   rs %u = %08x", ARG(c, 1), ARG(c, 2));
+    render_state(ARG(c, 1), ARG(c, 2));
+    ret_stdcall(c, S_OK, 3);
+}
 API(GetRenderState) { wr32(ARG(c, 2), render_get_state(ARG(c, 1))); ret_stdcall(c, S_OK, 3); }
+static uint32_t drawlog_texture; /* texture bound to stage 0, for T123_DRAWLOG */
 API(SetTexture) {
     uint32_t t = ARG(c, 2);
+    if (ARG(c, 1) == 0) drawlog_texture = t;
+    if (drawlog_active() && ARG(c, 1) != 0)
+        trace("#   texture stage %u = %08x (%ux%u fmt %u)", ARG(c, 1), t, t ? textures[com_index(t)].width : 0,
+              t ? textures[com_index(t)].height : 0, t ? textures[com_index(t)].format : 0);
     render_texture(ARG(c, 1), t ? &textures[com_index(t)] : NULL);
     ret_stdcall(c, S_OK, 3);
 }
-API(SetTextureStageState) { render_stage_state(ARG(c, 1), ARG(c, 2), ARG(c, 3)); ret_stdcall(c, S_OK, 4); }
+API(SetTextureStageState) {
+    if (drawlog_active()) trace("#   tss %u %u = %08x", ARG(c, 1), ARG(c, 2), ARG(c, 3));
+    if (getenv("T123_DRAWLOG")) { /* each distinct combination once */
+        static uint32_t seen[256][3];
+        static unsigned seen_n;
+        unsigned k = 0;
+        while (k < seen_n && !(seen[k][0] == ARG(c, 1) && seen[k][1] == ARG(c, 2) && seen[k][2] == ARG(c, 3))) k++;
+        if (k == seen_n && seen_n < 256) {
+            seen[seen_n][0] = ARG(c, 1); seen[seen_n][1] = ARG(c, 2); seen[seen_n][2] = ARG(c, 3); seen_n++;
+            trace("# tss first use: stage %u type %u = %08x (frame %llu)", ARG(c, 1), ARG(c, 2), ARG(c, 3), d3d_frames);
+        }
+    }
+    render_stage_state(ARG(c, 1), ARG(c, 2), ARG(c, 3)); ret_stdcall(c, S_OK, 4); }
 API(SetSamplerState) { render_sampler_state(ARG(c, 1), ARG(c, 2), ARG(c, 3)); ret_stdcall(c, S_OK, 4); }
-API(SetFVF) { render_fvf(ARG(c, 1)); ret_stdcall(c, S_OK, 2); }
+API(SetFVF) {
+    if (drawlog_active()) trace("#   fvf %08x", ARG(c, 1));
+    render_fvf(ARG(c, 1));
+    ret_stdcall(c, S_OK, 2);
+}
 API(DrawPrimitiveUP) {
     d3d_draws++;
+    /* T123_DRAWLOG=n: every draw of presented frame n, vertices as x,y u,v colour
+       (assumes the XYZRHW|DIFFUSE|TEX1 layout for 28-byte strides) */
+    static long long drawlog = -2;
+    if (drawlog == -2) drawlog = getenv("T123_DRAWLOG") ? atoll(getenv("T123_DRAWLOG")) : -1;
+    if ((long long)d3d_frames == drawlog) {
+        uint32_t type = ARG(c, 1), count = ARG(c, 2), data = ARG(c, 3), stride = ARG(c, 4);
+        char line[600];
+        const RenderTexture *bound = drawlog_texture ? &textures[com_index(drawlog_texture)] : NULL;
+        int n = snprintf(line, sizeof line, "# draw type %u count %u stride %u tex %ux%u fmt %u:", type, count,
+                         stride, bound ? bound->width : 0, bound ? bound->height : 0, bound ? bound->format : 0);
+        unsigned verts = type == 5 || type == 6 ? count + 2 : type == 4 ? count * 3 : count;
+        for (unsigned v = 0; v < verts && v < 6 && n < (int)sizeof line - 80; v++) {
+            uint32_t p = data + v * stride;
+            n += snprintf(line + n, sizeof line - n, " (%.0f,%.0f", *(float *)G(p), *(float *)G(p + 4));
+            if (stride == 28)
+                n += snprintf(line + n, sizeof line - n, " z%.3f w%.3f %.3f,%.3f %08x", *(float *)G(p + 8),
+                              *(float *)G(p + 12),*(float *)G(p + 20), *(float *)G(p + 24), rd32(p + 16));
+            n += snprintf(line + n, sizeof line - n, ")");
+        }
+        trace("%s", line);
+        if (bound && bound->format == 25 && bound->height <= 512) {
+            static uint8_t px[512 * 1024 * 4];
+            if ((size_t)bound->pitch * bound->height <= sizeof px) {
+                render_texture_pixels((RenderTexture *)bound, px);
+                unsigned opaque = 0, cols = 0;
+                for (uint32_t x = 0; x < bound->width; x++) {
+                    unsigned here = 0;
+                    for (uint32_t y = 0; y < bound->height; y++)
+                        here += px[(size_t)y * bound->pitch + x * 2 + 1] >> 7;
+                    opaque += here;
+                    cols += here != 0;
+                }
+                static const uint32_t rs[] = {7, 14, 15, 19, 20, 22, 23, 24, 25, 27, 137, 168, 171, 174, 206, 207, 208, 209};
+                char st[400];
+                int k = 0;
+                for (unsigned i = 0; i < sizeof rs / sizeof *rs; i++)
+                    k += snprintf(st + k, sizeof st - k, " %u=%x", rs[i], render_get_state(rs[i]));
+                trace("#   states%s", st);
+                trace("#   texture pitch %u: %u opaque pixels in %u of %u columns, dirty %d", bound->pitch, opaque,
+                      cols, bound->width, bound->dirty);            }
+        }
+    }
     render_draw_up(ARG(c, 1), ARG(c, 2), ARG(c, 3), ARG(c, 4));
     ret_stdcall(c, S_OK, 5);
 }
@@ -494,11 +669,24 @@ API(Texture_UnlockRect) {
         t->pixels = 0;
     }
     t->dirty = 1;
+    render_texture_preload(t);
     ret_stdcall(c, S_OK, 2);
 }
 
 /* -- ID3DXEffect: parameters are recorded, passes draw with the fixed pipeline ---------- */
-API(Effect_Begin) { if (ARG(c, 1)) wr32(ARG(c, 1), 1); ret_stdcall(c, S_OK, 3); }
+API(Effect_Begin) {
+    if (drawlog_active()) trace("#   effect %08x Begin", ARG(c, 0));
+    if (ARG(c, 1)) wr32(ARG(c, 1), 1);
+    ret_stdcall(c, S_OK, 3);
+}
+static void effect_log(Cpu *c, const char *what, unsigned args) {
+    if (drawlog_active()) trace("#   effect %08x %s(%08x, %08x)", ARG(c, 0), what, ARG(c, 1), ARG(c, 2));
+    ret_stdcall(c, S_OK, args);
+}
+API(Effect_SetTexture) { effect_log(c, "SetTexture", 3); }
+API(Effect_BeginPass) { effect_log(c, "BeginPass", 2); }
+API(Effect_EndPass) { effect_log(c, "EndPass", 1); }
+API(Effect_SetTechnique) { effect_log(c, "SetTechnique", 2); }
 
 /* -- D3DX imports ------------------------------------------------------------------------ */
 API(D3DXCreateTexture) {
@@ -508,8 +696,7 @@ API(D3DXCreateTexture) {
     ret_stdcall(c, t ? S_OK : E_FAIL, 8);
 }
 API(D3DXCreateEffect) {
-    trace("D3DXCreateEffect(size=%u)", ARG(c, 2));
-    wr32(ARG(c, 7), com_new(&effect_class, 0, 0));
+    trace("D3DXCreateEffect(size=%u)", ARG(c, 2));    wr32(ARG(c, 7), com_new(&effect_class, 0, 0));
     if (ARG(c, 8)) wr32(ARG(c, 8), 0);
     ret_stdcall(c, S_OK, 9);
 }
@@ -561,9 +748,12 @@ static void bind_all(void) {
     com_bind(&surface_class, "GetDesc", Surface_GetDesc);
     com_bind(&surface_class, "Release", Surface_Release);
     com_bind(&effect_class, "Begin", Effect_Begin);
-    const char *effect_ok[] = {"SetFloat", "SetVector", "SetInt", "SetBool", "SetTexture", "SetMatrix",
-                               "BeginPass", "CommitChanges", "EndPass", "End", "OnLostDevice",
-                               "OnResetDevice", "SetTechnique"};
+    com_bind(&effect_class, "SetTexture", Effect_SetTexture);
+    com_bind(&effect_class, "BeginPass", Effect_BeginPass);
+    com_bind(&effect_class, "EndPass", Effect_EndPass);
+    com_bind(&effect_class, "SetTechnique", Effect_SetTechnique);
+    const char *effect_ok[] = {"SetFloat", "SetVector", "SetInt", "SetBool", "SetMatrix",
+                               "CommitChanges", "End", "OnLostDevice", "OnResetDevice"};
     for (unsigned i = 0; i < sizeof effect_ok / sizeof *effect_ok; i++)
         com_bind_ok(&effect_class, effect_ok[i]);
 }

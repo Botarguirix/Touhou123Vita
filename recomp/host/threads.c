@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 /* Guest layout for secondary threads: TIBs after the main TIB/PEB, stacks in the free
    range below the heap. */
@@ -23,14 +26,49 @@ typedef struct {
     pthread_mutex_t m;
     pthread_cond_t cv;
     int manual, signaled;
+    uint64_t set_at;     /* when SetEvent last ran (wake-up latency probe, prof.txt only) */
 } Event;
+
+/* Wake-up latency: time from SetEvent to the waiter running again, per waiting thread.
+   Only measured while the sampling profiler is on. */
+/* NOTE: VitaSDK's __thread is one address for all threads, so wake_tag is only right on
+   PC; the per-thread labels of "# wake-ups" are unreliable on the Vita (the totals are
+   fine). The game thread is identified by its Cpu instead. */
+static __thread uint32_t wake_tag;
+static Cpu *game_cpu;
+static pthread_mutex_t table_lock_wake = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint32_t tag; uint64_t n, sum, max, over1, over4, over8; } wake[16];
+static uint64_t wake_report_at;
+static void wake_record(uint64_t lat) {
+    pthread_mutex_lock(&table_lock_wake);
+    unsigned i = 0;
+    while (i < 15 && wake[i].tag && wake[i].tag != wake_tag) i++;
+    wake[i].tag = wake_tag;
+    wake[i].n++; wake[i].sum += lat;
+    if (lat > wake[i].max) wake[i].max = lat;
+    wake[i].over1 += lat > 1000; wake[i].over4 += lat > 4000; wake[i].over8 += lat > 8000;
+    uint64_t now = platform_ticks_us();
+    if (!wake_report_at) wake_report_at = now + 10000000;
+    if (now >= wake_report_at) {
+        wake_report_at = now + 10000000;
+        for (unsigned k = 0; k < 16; k++)
+            if (wake[k].n > 50)
+                trace("# wake-ups: thread %08x: %llu, %llu us avg, worst %llu us, >1 ms %llu, >4 ms %llu, >8 ms %llu",
+                      wake[k].tag, (unsigned long long)wake[k].n, (unsigned long long)(wake[k].sum / wake[k].n),
+                      (unsigned long long)wake[k].max, (unsigned long long)wake[k].over1,
+                      (unsigned long long)wake[k].over4, (unsigned long long)wake[k].over8);
+        memset(wake, 0, sizeof wake);
+    }
+    pthread_mutex_unlock(&table_lock_wake);
+}
 
 typedef struct {
     Event done;          /* signaled when the guest thread returns */
     uint32_t start, param, exit_code, tib;
     unsigned index;
     pthread_t host;
-    Cpu cpu;             /* not _Thread_local: shared by all threads on the Vita */
+    int uid, priority;   /* Vita thread and its pending Win32 priority (SetThreadPriority) */
+    Cpu cpu;            /* not _Thread_local: shared by all threads on the Vita */
 } Thread;
 
 static pthread_mutex_t table_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -45,31 +83,71 @@ static void event_init(Event *e, int manual, int signaled) {
 
 static void event_set(Event *e) {
     pthread_mutex_lock(&e->m);
+    if (vprof_active()) e->set_at = platform_ticks_us();
     e->signaled = 1;
     pthread_cond_broadcast(&e->cv);
     pthread_mutex_unlock(&e->m);
 }
 
+/* The game's frame clock is a thread that waits 16 or 17 ms on an event, forever (0x4192a0),
+   and wakes the game's threads each time: a timed wait that ends a few tenths of a
+   millisecond late costs the game its 60 Hz (the traces showed 59.0 steps per second even
+   in idle menus). Timed waits of 8 ms or more therefore sleep to ~1.5 ms before the
+   deadline and spin the rest. The lateness of those waits is reported every 10 s. */
+enum { SPIN_US = 1500, PRECISE_MIN_MS = 8 };
+static uint64_t tw_count, tw_late_sum, tw_late_max, tw_report_at;
+static void timed_wait_report(uint64_t now) {
+    if (!tw_report_at) tw_report_at = now + 10000000;
+    if (now < tw_report_at || !tw_count) return;
+    tw_report_at = now + 10000000;
+    trace("# timed waits (>= %d ms): %llu, ended %llu us late on average, worst %llu us", PRECISE_MIN_MS,
+          (unsigned long long)tw_count, (unsigned long long)(tw_late_sum / tw_count), (unsigned long long)tw_late_max);
+    tw_count = tw_late_sum = tw_late_max = 0;
+}
+
 /* 0 = signaled (WAIT_OBJECT_0), 0x102 = WAIT_TIMEOUT */
 static uint32_t event_wait(Event *e, uint32_t ms) {
     pthread_mutex_lock(&e->m);
+    int blocked = !e->signaled && ms != 0; /* had to wait for a SetEvent */
     if (!e->signaled && ms != 0xFFFFFFFFu) {
+        uint64_t start = platform_ticks_us(), deadline = start + (uint64_t)ms * 1000u;
+        int precise = ms >= PRECISE_MIN_MS;
+        uint64_t coarse_us = precise ? (uint64_t)ms * 1000u - SPIN_US : (uint64_t)ms * 1000u;
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_sec += ms / 1000;
-        until.tv_nsec += (long)(ms % 1000) * 1000000L;
+        until.tv_sec += (time_t)(coarse_us / 1000000u);
+        until.tv_nsec += (long)(coarse_us % 1000000u) * 1000L;
         if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
         while (!e->signaled)
             if (pthread_cond_timedwait(&e->cv, &e->m, &until) == ETIMEDOUT)
                 break;
+        if (precise && !e->signaled) {
+            /* fine part: poll with the lock released so SetEvent can still get in */
+            while (!e->signaled && platform_ticks_us() < deadline) {
+                pthread_mutex_unlock(&e->m);
+                pthread_mutex_lock(&e->m);
+            }
+            if (!e->signaled) {
+                uint64_t end = platform_ticks_us(), late = end > deadline ? end - deadline : 0;
+                tw_count++; tw_late_sum += late;
+                if (late > tw_late_max) tw_late_max = late;
+                timed_wait_report(end);
+            }
+        }
     } else {
         while (!e->signaled)
             pthread_cond_wait(&e->cv, &e->m);
     }
     uint32_t r = e->signaled ? 0 : 0x102;
+    uint64_t lat = 0;
+    if (e->signaled && blocked && e->set_at && vprof_active()) {
+        uint64_t now = platform_ticks_us();
+        lat = now > e->set_at ? now - e->set_at : 0;
+    }
     if (e->signaled && !e->manual)
         e->signaled = 0;
     pthread_mutex_unlock(&e->m);
+    if (lat || (blocked && r == 0 && vprof_active() && e->set_at)) wake_record(lat);
     return r;
 }
 
@@ -115,14 +193,58 @@ API(SetEvent) {
     if (e) event_set(e);
     ret_stdcall(c, e != NULL, 1);
 }
+__thread uint64_t host_wait_us, host_sleep_us, host_wait_calls;
 API(WaitForSingleObject) {
     uint32_t h = ARG(c, 0), ms = ARG(c, 1), r = 0;
     Event *e = handle_get(h, H_EVENT);
     Thread *t = handle_get(h, H_THREAD);
+    uint64_t t0 = platform_ticks_us();
     if (e) r = event_wait(e, ms);
     else if (t) {
         r = event_wait(&t->done, ms);
         if (!r) event_set(&t->done); /* a finished thread stays signaled */
+    }
+    uint64_t dur = platform_ticks_us() - t0;
+    host_wait_us += dur;
+    host_wait_calls++;
+    if (c == game_cpu && vprof_active()) { /* long steps: what ran between two waits */
+        static uint64_t last_end, window_at;
+        static unsigned dumped;
+        char draws[320];
+        render_draw_stats(draws, sizeof draws, 1); /* drawing done in this step, then reset */
+        if (t0 >= window_at) { /* one ordinary step every 10 s, for comparison */
+            window_at = t0 + 10000000; dumped = 0;
+            trace("# step (reference): %llu us of work, drew %s",
+                  (unsigned long long)(last_end ? t0 - last_end : 0), draws);
+        }
+        if (last_end && t0 - last_end > 20000 && dumped < 25) {
+            dumped++;
+            vprof_window(last_end, t0, t0 - last_end);
+            trace("#   that step drew %s", draws);
+        }
+        /* after the trace writes: their SD card time is the profiler's, not the game's
+           (v19 charged ~12 ms of it to the next step, which chained long steps) */
+        last_end = platform_ticks_us();
+    }
+    if (c == game_cpu && vprof_active()) { /* the game thread's waits, by kind */
+        static struct { uint32_t h, ms, r; uint64_t n, sum, max; } w[8];
+        static uint64_t at;
+        unsigned i = 0;
+        while (i < 7 && w[i].n && !(w[i].h == h && w[i].ms == ms && w[i].r == r)) i++;
+        w[i].h = h; w[i].ms = ms; w[i].r = r; w[i].n++; w[i].sum += dur;
+        if (dur > w[i].max) w[i].max = dur;
+        uint64_t now = t0 + dur;
+        if (!at) at = now + 10000000;
+        if (now >= at) {
+            at = now + 10000000;
+            for (unsigned k = 0; k < 8; k++)
+                if (w[k].n)
+                    trace("# game waits: handle %08x (%s) ms %d -> %s: %llu, %llu us avg, worst %llu us", w[k].h,
+                          handle_get(w[k].h, H_EVENT) ? "event" : handle_get(w[k].h, H_THREAD) ? "thread" : "other",
+                          (int)w[k].ms, w[k].r ? "timeout" : "signaled", (unsigned long long)w[k].n,
+                          (unsigned long long)(w[k].sum / w[k].n), (unsigned long long)w[k].max);
+            memset(w, 0, sizeof w);
+        }
     }
     ret_stdcall(c, r, 2);
 }
@@ -133,16 +255,73 @@ API(CreateMutexA) {
 }
 
 /* -- threads ------------------------------------------------------------------------- */
+#ifdef __vita__
+/* The game raises its music streaming threads to TIME_CRITICAL (15) and drops the
+   loaders to IDLE (-15). The Vita scheduler is strictly by priority, so ignoring that
+   let the loading threads starve the music refill, and the looping stream buffer
+   replayed stale chunks (robotic first music). Lower Vita numbers run first. */
+static int host_file_exists(const char *name) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/%s", host_data_dir, name);
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
+static void apply_priority(Thread *t) {
+    int win = t->priority, delta = win >= 15 ? -40 : win <= -15 ? 24 : -4 * win;
+    int p = 160 + delta; /* 160: the user default (SCE_KERNEL_DEFAULT_PRIORITY_USER) */
+    /* The frame clock (0x4192a0) is TIME_CRITICAL like the music threads, and at the same
+       Vita priority a music decode kept it off the CPU: its 16/17 ms waits ended up to
+       13 ms late (v15 trace), the game thread then waited 17-26 ms for a tick and steps
+       were lost. It now runs above them (the audio output stays at 96). */
+    if (t->start == 0x004192a0u && !host_file_exists("oldclock.txt")) p = 100;
+    p = p < 64 ? 64 : p > 191 ? 191 : p;
+    /* 120 came back 0x80028021 (illegal priority) on hardware: the application's
+       range is narrower than 64..191, so step towards the default until one is taken */
+    int r;
+    while ((r = sceKernelChangeThreadPriority(t->uid, p)) == (int)0x80028021 && p != 160)
+        p += p < 160 ? 4 : -4;
+    trace("# thread %u: Win32 priority %d -> Vita %d (%08x)", t->index, win, p, (unsigned)r);
+}
+#endif
+
 static void *thread_main(void *arg) {
     Thread *t = arg;
     Cpu *c = &t->cpu;
-#ifndef __vita__
+#ifdef __vita__
+    pthread_mutex_lock(&table_lock);
+    t->uid = sceKernelGetThreadId();
+    if (t->priority) apply_priority(t);
+    pthread_mutex_unlock(&table_lock);
+    /* The on-Vita profile (v9) showed the game thread (0x4083d0, logic + drawing) idle
+       30-50 % of a fight in its frame wait, yet with 25-34 ms steps: it was being delayed,
+       not overloaded. It gets user core 1 to itself; every other guest thread runs on
+       cores 0 and 2. Measured in v10: no better, so it is now opt-in with cores.txt. */
+    {
+        static int off = -1;
+        if (off < 0) {
+            FILE *f = fopen("ux0:data/touhou123vita/cores.txt", "rb");
+            off = f == NULL;
+            if (f) fclose(f);
+        }
+        if (!off) {
+            int game = t->start == 0x004083d0u;
+            int mask = game ? 0x20000 : 0x10000 | 0x40000; /* SCE_KERNEL_CPU_MASK_USER_1 / _0|_2 */
+            int r = sceKernelChangeThreadCpuAffinityMask(t->uid, mask);
+            trace("# thread %u (start %08x): cores %s (%08x)", t->index, t->start, game ? "1" : "0+2", (unsigned)r);
+        }
+    }
+#else
     profile_register_thread(0x1004 + 4 * t->index);
 #endif
     memset(c, 0, sizeof *c);
     x87_reset(c);
     x87_set_cw(c, 0x027F);
     c->fs_base = t->tib;
+    vprof_register(c, t->start);
+    wake_tag = t->start;
+    if (t->start == 0x004083d0u) { game_cpu = c; vprof_set_game(c); }
     uint32_t stack = THREAD_STACK_BASE + t->index * THREAD_STACK_SIZE;
     c->esp.d = stack + THREAD_STACK_SIZE - 16;
     jmp_buf trap;
@@ -204,6 +383,10 @@ API(CreateThread) {
 #else
     pthread_attr_setstacksize(&attr, 8u << 20);
 #endif
+    /* nobody joins a guest thread (waits use t->done): a joinable one kept its 1 MiB
+       stack after returning, and the loading threads of each fight used up the Vita's
+       memory until CreateThread failed (black screen after a few fights) */
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     int err = pthread_create(&t->host, &attr, thread_main, t);
     pthread_attr_destroy(&attr);
     if (err) {
@@ -226,10 +409,24 @@ API(GetExitCodeThread) {
 }
 API(SetThreadPriority) {
     trace("SetThreadPriority(%08x, %d) from thread %08x", ARG(c, 0), (int32_t)ARG(c, 1), rd32(c->fs_base + 0x24));
+#ifdef __vita__
+    Thread *t = handle_get(ARG(c, 0), H_THREAD);
+    if (t) {
+        pthread_mutex_lock(&table_lock);
+        t->priority = (int32_t)ARG(c, 1);
+        if (t->uid) apply_priority(t);
+        pthread_mutex_unlock(&table_lock);
+    }
+#endif
     ret_stdcall(c, 1, 2);
 }
 API(GetCurrentThreadId) { ret_stdcall(c, rd32(c->fs_base + 0x24), 0); }
-API(Sleep) { platform_sleep_ms(ARG(c, 0)); ret_stdcall(c, 0, 1); }
+API(Sleep) {
+    uint64_t t0 = platform_ticks_us();
+    platform_sleep_ms(ARG(c, 0));
+    host_sleep_us += platform_ticks_us() - t0;
+    ret_stdcall(c, 0, 1);
+}
 
 #define E(name) {#name, name}
 const ApiEntry win32_threads[] = {

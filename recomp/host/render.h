@@ -22,6 +22,7 @@ typedef struct {
     unsigned long long used_frame; /* last frame it was drawn in (GPU budget) */
     uint32_t gpu_bytes;           /* bytes uploaded to the GPU, 0 if not uploaded */
     uint8_t half;                 /* uploaded at half resolution (large backgrounds) */
+    uint8_t gpu16;                /* uploaded as RGBA4444 (half the GPU memory) */
 } RenderTexture;
 
 int render_init(uint32_t width, uint32_t height);
@@ -30,6 +31,13 @@ void render_state(uint32_t state, uint32_t value);
 uint32_t render_get_state(uint32_t state);
 void render_texture(uint32_t stage, RenderTexture *t);
 void render_texture_free(RenderTexture *t);
+void render_texture_preload(RenderTexture *t); /* UnlockRect: upload now if it fits the GPU budget */
+#ifdef __vita__
+int render_texture_dxt_ok(const RenderTexture *t);                     /* goes to the GPU as DXT5 */
+void render_gl_begin(void);
+void render_gl_end(void);
+int render_texture_install_dxt(RenderTexture *t, const uint8_t *blocks); /* between begin/end */
+#endif
 void render_texture_pixels(RenderTexture *t, uint8_t *out); /* level 0 as stored by the game (d3d9.c) */
 void render_texture_rows(RenderTexture *t, uint8_t *buf, size_t size,
                          void (*sink)(void *ctx, const uint8_t *rows, uint32_t y, uint32_t n), void *ctx);

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -24,13 +25,13 @@ SHA = "f0db93660ceb8635a1921e0ba4686fcfbd5c492311dee6ef7061b7bada16731e"
 VITASDK = Path(os.environ.get("VITASDK", r"C:\vitasdk"))
 BIN = VITASDK / "bin"
 CC = BIN / "arm-vita-eabi-gcc.exe"
-TITLE_ID, TITLE = "THSV12302", "Touhou123Vita Recomp"
+TITLE_ID, TITLE = "THSV12302", "Touhou12.3Vita Hisoutensoku"
 VITA_LIBS = ROOT / "artifacts/vita-libs"  # zlib 1.2.3 built by third_party/vita-libs/build.ps1 (T4)
 RUNTIME, HOST, VITA = ROOT / "recomp/runtime", ROOT / "recomp/host", ROOT / "recomp/vita"
 LIBS = ["-lvitaGL", "-lvitashark", "-lSceShaccCgExt", "-lmathneon", "-ltaihen_stub", "-lSceShaccCg_stub",
         "-lSceKernelDmacMgr_stub", "-lSceGxm_stub", "-lSceCommonDialog_stub", "-lSceAppUtil_stub",
         "-lSceSysmodule_stub", "-lSceIme_stub", "-lSceAppMgr_stub", "-lSceDisplay_stub", "-lSceCtrl_stub", "-lSceAudio_stub", "-lSceSysmem_stub", "-lSceLibKernel_stub", "-lSceKernelThreadMgr_stub",
-        "-lSceProcessmgr_stub", f"-L{VITA_LIBS / 'lib'}", "-lvorbisfile", "-lvorbis", "-logg", "-lpng", "-lz", "-lstdc++", "-lpthread", "-lm", "-lgcc", "-lpthread"]
+        "-lSceProcessmgr_stub", "-lScePower_stub", "-lSceNet_stub", "-lSceNetCtl_stub", "-lSceNetAdhocMatching_stub", "-lScePspnetAdhoc_stub", f"-L{VITA_LIBS / 'lib'}", "-lvorbisfile", "-lvorbis", "-logg", "-lfreetype", "-lpng", "-lz", "-lstdc++", "-lpthread", "-lm", "-lgcc", "-lpthread"]
 
 
 def run(cmd, **kw):
@@ -74,9 +75,10 @@ def main() -> None:
     header = [RUNTIME / "guest.h"]
     tasks = [(s, objs / (s.stem + ".o"), gen_flags, header + [gen / "lifted.h"])
              for s in sorted(gen.glob("unit_*.c")) + [gen / "table.c"]]
-    host_sources = [s for s in sorted(HOST.glob("*.c")) if s.name not in ("platform_pc.c", "glyph.c", "audio_out_sdl.c", "profile_pc.c")]  # glyph.c: FreeType not in VitaSDK yet (vita/glyph_none.c)
+    host_sources = [s for s in sorted(HOST.glob("*.c")) if s.name not in ("platform_pc.c", "audio_out_sdl.c", "profile_pc.c")]
     tasks += [(s, objs / ("host_" + s.stem + ".o"), host_flags, header + [HOST / "win32.h"])
-              for s in host_sources + sorted(VITA.glob("*.c")) + [RUNTIME / "guest.c"]]
+              for s in host_sources + sorted(s for s in VITA.glob("*.c") if s.name != "glyph_none.c")
+              + [RUNTIME / "guest.c"]]
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         errors = [e for e in pool.map(compile_one, tasks) if e]
@@ -84,16 +86,46 @@ def main() -> None:
         raise SystemExit("\n".join(errors))
     compile_seconds = time.monotonic() - started
 
-    elf, velf, self_, sfo = out / "t123.elf", out / "t123.velf", out / "eboot.bin", out / "param.sfo"
+    # T123_LINK_DIR: write the ELF, eboot and VPK there and copy the VPK back. On one
+    # machine ld and vita-elf-create failed with "No space left on device" / "I/O error"
+    # on every C: path (66 GB free) and worked on another drive.
+    link_dir = os.environ.get("T123_LINK_DIR")
+    work = Path(link_dir) if link_dir else out
+    work.mkdir(parents=True, exist_ok=True)
+    elf, velf, self_, sfo = work / "t123.elf", work / "t123.velf", work / "eboot.bin", work / "param.sfo"
     run([CC, "-Wl,-q", "-Wl,-z,nocopyreloc", *[t[1] for t in tasks], *LIBS, "-o", elf])
     run([BIN / "vita-elf-create.exe", elf, velf])
     run([BIN / "vita-make-fself.exe", "-c", velf, self_])
     run([BIN / "vita-mksfoex.exe", "-s", "APP_VER=00.01", "-s", f"TITLE_ID={TITLE_ID}", TITLE, sfo])
     sce_sys = out / "sce_sys"
     run([sys.executable, ROOT / "tools/make_livearea_assets.py", sce_sys])
+    # Codex's art (artifacts/livearea-art/ready, not in git) replaces the placeholders
+    art = ROOT / "artifacts/livearea-art/ready/sce_sys"
+    extra = []
+    if art.is_dir():
+        shutil.copytree(art, sce_sys, dirs_exist_ok=True)
+        # the Vita refuses to install a VPK whose sce_sys PNGs are not 8-bit indexed
+        # (0x8010113D); Pillow writes a palette of <= 16 colours with 4 bits, so the
+        # palette is padded to 256 entries
+        from PIL import Image
+        for png in sce_sys.rglob("*.png"):
+            with Image.open(png) as im:
+                q = im.convert("RGB").quantize(256)
+            palette = q.getpalette()
+            q.putpalette(palette + [0] * (768 - len(palette)))
+            q.save(png)
+        if (sce_sys / "pic0.png").exists():
+            extra = ["-a", f"{sce_sys / 'pic0.png'}=sce_sys/pic0.png"]
     font = ROOT / "assets/font.rgba"
     if not font.exists():
         run([sys.executable, ROOT / "tools/font.py", ROOT / "assets"])
+    # the game's GDI text (dialogue, card descriptions, results) is drawn by
+    # recomp/host/glyph.c from Noto Sans Mono CJK (SIL OFL, local/fonts)
+    noto = ROOT / "local/fonts/NotoSansMonoCJKjp-Regular.otf"
+    glyph_font = []
+    if noto.exists():
+        glyph_font = ["-a", f"{noto}=assets/{noto.name}",
+                      "-a", f"{ROOT / 'local/fonts/NotoCJK-OFL.txt'}=assets/NotoCJK-OFL.txt"]
     vpk = out / "T123Recomp.vpk"
     pack = [BIN / "vita-pack-vpk.exe", "-s", sfo, "-b", self_,
             "-a", f"{font}=assets/font.rgba",
@@ -101,8 +133,10 @@ def main() -> None:
             "-a", f"{sce_sys / 'livearea/contents/bg.png'}=sce_sys/livearea/contents/bg.png",
             "-a", f"{sce_sys / 'livearea/contents/startup.png'}=sce_sys/livearea/contents/startup.png",
             "-a", f"{sce_sys / 'livearea/contents/template.xml'}=sce_sys/livearea/contents/template.xml",
-            vpk]
+            *extra, *glyph_font, work / vpk.name]
     run(pack)
+    if work != out:
+        shutil.copyfile(work / vpk.name, vpk)
     text_size = run([BIN / "arm-vita-eabi-size.exe", elf]).stdout.strip().splitlines()[-1].split()
     print(f"compiled {len(tasks)} objects in {compile_seconds:.0f} s")
     print(f"ELF text={int(text_size[0]) // 1024} KiB data={int(text_size[1]) // 1024} KiB "
