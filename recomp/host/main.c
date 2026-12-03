@@ -54,7 +54,13 @@ static int finish(void) {
     profile_write();
 #endif
     uint64_t elapsed_ms = (platform_ticks_us() - started) / 1000u;
+    /* vitaGL only works on the thread that owns the context: a fatal error on a loading
+       thread used to fault here (dumps with garbage registers) before anything was logged */
+#ifdef __vita__
+    if (d3d_frames && pthread_equal(pthread_self(), main_thread)) {
+#else
     if (d3d_frames) {
+#endif
         trace("# frames presented: %llu, draws: %llu; textures live %llu KiB, peak %llu KiB", d3d_frames, d3d_draws,
               (unsigned long long)(texture_live >> 10), (unsigned long long)(texture_peak >> 10));
         texture_census();
@@ -153,6 +159,7 @@ int main(int argc, char **argv) {
 
     static Cpu cpu;
     setup_thread_environment(&cpu);
+    vprof_register(&cpu, 0);
     uint32_t pe = guest_image_base + rd32(guest_image_base + 0x3C);
     uint32_t entry = guest_image_base + rd32(pe + 40);
     /* The generated code only matches th123.exe 1.10a (SHA-256 f0db9366...a16731e):

@@ -12,30 +12,79 @@ static FILE *trace_file;
 unsigned long long import_calls;
 char trace_path[256] = "host-trace.log";
 
+/* Lines go to a memory buffer; a writer thread puts them on the card every 250 ms.
+   Writing from the caller cost 6-10 ms per '#' line on the Vita (fflush to the SD
+   card), on the game thread: every sound effect's Play line was a dropped frame. */
+enum { TB_SIZE = 256 * 1024 };
+static char tb[2][TB_SIZE];
+static size_t tb_len;
+static unsigned tb_cur;
+static pthread_mutex_t trace_lock = PTHREAD_MUTEX_INITIALIZER, write_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void *trace_writer(void *arg) {
+    (void)arg;
+    for (;;) {
+        platform_sleep_ms(250);
+        pthread_mutex_lock(&trace_lock); /* never held while waiting for write_lock: trace() takes them in this order */
+        unsigned full = tb_cur;
+        size_t n = tb_len;
+        tb_cur ^= 1;
+        tb_len = 0;
+        pthread_mutex_unlock(&trace_lock);
+        pthread_mutex_lock(&write_lock);
+        if (trace_file && n) {
+            fwrite(tb[full], 1, n, trace_file);
+            fflush(trace_file);
+        }
+        pthread_mutex_unlock(&write_lock);
+    }
+    return NULL;
+}
+
 void trace(const char *fmt, ...) {
     char line[1024];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    static pthread_mutex_t trace_lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&trace_lock);
     if (!trace_file) {
         trace_file = fopen(trace_path, "w");
         if (trace_file)
             setvbuf(trace_file, NULL, _IOFBF, 64 * 1024);
     }
+    /* flush.txt in the data directory: every line goes out at once (to find where a hang is) */
+    static int every = -1;
+    if (trace_file && every < 0) {
+            char p[300];
+            snprintf(p, sizeof p, "%.*s", (int)(strrchr(trace_path, '/') ? strrchr(trace_path, '/') - trace_path + 1 : 0), trace_path);
+            strncat(p, "flush.txt", sizeof p - strlen(p) - 1);
+            FILE *t = fopen(p, "rb");
+            every = t != NULL;
+            if (t) fclose(t);
+            if (!every) {
+                pthread_t id;
+                pthread_attr_t attr;
+                pthread_attr_init(&attr);
+                pthread_attr_setstacksize(&attr, 16 * 1024);
+                if (pthread_create(&id, &attr, trace_writer, NULL)) every = 1; /* no writer: write in place */
+                pthread_attr_destroy(&attr);
+            }
+    }
     if (trace_file) {
-        fputs(line, trace_file);
-        fputc('\n', trace_file);
-        /* Flushing every line cost ~10 ms per line on the Vita's card (8.7 s of
-           CreateFileA alone). Milestones and errors ('#') still go out at once, so a
-           crash report keeps them; plain call lines go out at least once a second. */
-        static uint64_t last_flush;
-        uint64_t now = platform_ticks_us();
-        if (line[0] == '#' || now - last_flush > 1000000u) {
+        size_t n = strlen(line);
+        if (every || tb_len + n + 1 > TB_SIZE) { /* in place: flush.txt, or the buffer is full */
+            pthread_mutex_lock(&write_lock);
+            fwrite(tb[tb_cur], 1, tb_len, trace_file);
+            tb_len = 0;
+            fputs(line, trace_file);
+            fputc('\n', trace_file);
             fflush(trace_file);
-            last_flush = now;
+            pthread_mutex_unlock(&write_lock);
+        } else {
+            memcpy(tb[tb_cur] + tb_len, line, n);
+            tb[tb_cur][tb_len + n] = '\n';
+            tb_len += n + 1;
         }
     }
     platform_log(line);
@@ -43,10 +92,14 @@ void trace(const char *fmt, ...) {
 }
 
 void trace_close(void) {
+    pthread_mutex_lock(&write_lock);
     if (trace_file) {
+        fwrite(tb[tb_cur], 1, tb_len, trace_file);
+        tb_len = 0;
         fclose(trace_file);
         trace_file = NULL;
     }
+    pthread_mutex_unlock(&write_lock);
 }
 
 /* -- guest heap -------------------------------------------------------------------------
@@ -198,6 +251,7 @@ uint32_t heap_realloc(uint32_t p, uint32_t size, int zero) {
 }
 
 uint32_t heap_used(void) { return heap_top - GUEST_HEAP_BASE; }
+uint32_t heap_live_bytes(void) { return heap_live; }
 
 uint32_t guest_strdup(const char *s) {
     uint32_t p = heap_alloc((uint32_t)strlen(s) + 1, 0);
@@ -275,8 +329,9 @@ const char *guest_exe_path = "C:\\th123\\th123.exe";
 
 void path_to_host(const char *guest_path, char *out, size_t size) {
     const char *p = guest_path;
-    static const char prefix[] = "C:\\th123\\";
-    if (!_strnicmp(p, prefix, sizeof prefix - 1))
+    /* the game joins its directory with '/' too ("C:\th123/configex123.ini") */
+    static const char prefix[] = "C:\\th123";
+    if (!_strnicmp(p, prefix, sizeof prefix - 1) && (p[8] == '\\' || p[8] == '/' || !p[8]))
         p += sizeof prefix - 1;
     else if (p[0] && p[1] == ':')
         p += 2; /* other absolute paths are kept under the data directory */
@@ -296,7 +351,16 @@ static unsigned recent[64], recent_pos;
 
 /* Every fake address dispatches here: count, remember, then run the implementation. */
 static void api_dispatch(Cpu *c) {
-    unsigned i = (guest_current_target - GUEST_FAKE_BASE) / 16;
+    static int stats = -1;
+    if (stats < 0) stats = host_stats();
+    unsigned i = (c->current_target - GUEST_FAKE_BASE) / 16;
+    if (!stats) { /* no timer reads: on the Vita each is a system call, ~22 000 calls a second */
+        uint32_t prev = c->cur_fn; /* the sampling profiler charges host time to the import */
+        c->cur_fn = c->current_target;
+        fakes[i].fn(c);
+        c->cur_fn = prev;
+        return;
+    }
     fakes[i].calls++;
     import_calls++;
     recent[recent_pos++ % 64] = i;
@@ -319,7 +383,7 @@ void trace_summary(void) {
 }
 
 static void unimplemented(Cpu *c) {
-    const char *name = api_name(guest_current_target);
+    const char *name = api_name(c->current_target);
     char why[160];
     snprintf(why, sizeof why, "import %s is not implemented", name ? name : "?");
     host_exit(c, 0xDEAD, why);
@@ -372,7 +436,18 @@ int imports_init(void) {
             if (!thunk)
                 break;
             char name[64];
-            if (thunk & 0x80000000u)
+            /* WS2_32 is imported by ordinal; the ones th123.exe uses get their names */
+            static const struct { unsigned ordinal; const char *name; } ws2[] = {
+                {2, "bind"}, {3, "closesocket"}, {8, "htonl"}, {9, "htons"}, {11, "inet_addr"},
+                {15, "ntohs"}, {17, "recvfrom"}, {20, "sendto"}, {22, "shutdown"}, {23, "socket"},
+                {52, "gethostbyname"}, {111, "WSAGetLastError"}, {115, "WSAStartup"}, {116, "WSACleanup"}};
+            const char *named = NULL;
+            if (thunk & 0x80000000u && !strcasecmp(STR(base + rd32(d + 12)), "WS2_32.dll"))
+                for (unsigned k = 0; k < sizeof ws2 / sizeof ws2[0]; k++)
+                    if (ws2[k].ordinal == (thunk & 0xFFFF)) named = ws2[k].name;
+            if (named)
+                snprintf(name, sizeof name, "%s", named);
+            else if (thunk & 0x80000000u)
                 snprintf(name, sizeof name, "%s#%u", STR(base + rd32(d + 12)), thunk & 0xFFFF);
             else
                 snprintf(name, sizeof name, "%s", STR(base + thunk + 2));
