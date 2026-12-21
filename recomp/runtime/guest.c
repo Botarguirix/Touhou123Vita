@@ -18,6 +18,8 @@
 
 uint8_t *guest_base;
 uint32_t guest_image_base, guest_image_size;
+int t123e_on;
+uint32_t t123e_dll, t123e_rt[4];
 int guest_mem_error;
 
 /* -- memory ---------------------------------------------------------------------------- */

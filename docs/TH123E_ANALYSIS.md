@@ -2,6 +2,14 @@
 
 Rehecho el 21 de diciembre de 2026. El análisis original se perdió con el disco. Este documento solo recoge nombres, direcciones, conteos y conclusiones; no incluye ni el DAT, ni el DLL, ni nada extraído de ellos, ni el texto de la traducción.
 
+## Estado (21 de diciembre de 2026)
+
+- **Fase 1** (recursos de `th123e.dat`), **fase 2** (las tres TTF; `th123e.c`, `glyph.c`) y **fase 3a** (código del parche; v33) están hechas y comprobadas en la Vita.
+- Para la fase 3a, los parches no se leen de forma estática: `tools/th123e_lift_table.py` **emula con Unicorn** el instalador del DLL, porque tiene bucles que rellenan con NOP y ramas según la configuración. Salen 214 escrituras reales, frente a las 137 de `tools/th123e_patches.py`, que solo ve la primera vuelta de cada bucle. La tabla resultante (124 regiones para el lifter y 16 omitidas) se queda en `artifacts/`.
+- El lifter genera, en cada región, la versión parcheada y la original (`t123e_on`). El host copia la imagen del DLL como datos e implementa sus seis ganchos de fuente.
+- **Fase 3b, pendiente:** el ancho proporcional (0x436750), el separador `\,` (0x82112A) y los ganchos 0x6578131A, 0x657813F6, 0x657820F8 y 0x657812F4.
+- La emulación confirma el error de 0x412130: el parche escribe ahí el NOP. No se reproduce.
+
 ## Archivos analizados
 
 | Archivo | Tamaño | SHA-256 |

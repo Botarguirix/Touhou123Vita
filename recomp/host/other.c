@@ -213,7 +213,7 @@ API(wsprintfA) {
    remembers height and weight; the DC's selected font picks the size. The game draws
    text from one thread at a time per DC, so a small table keyed by DC is enough. */
 enum { FONT_BASE = 0x00040100u, MAX_FONTS = 256, MAX_DCS = 16 };
-static struct { int height, weight; } fonts[MAX_FONTS];
+static struct { int height, weight, face; } fonts[MAX_FONTS]; /* face: glyph.c id, 0 = Noto */
 static unsigned font_count;
 static struct { uint32_t dc, font; } selected[MAX_DCS];
 static pthread_mutex_t font_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -224,6 +224,10 @@ static uint32_t *dc_font(uint32_t dc) {
     for (unsigned i = 0; i < MAX_DCS; i++)
         if (!selected[i].dc) { selected[i].dc = dc; selected[i].font = 0; return &selected[i].font; }
     return &selected[0].font;
+}
+static int font_face_of(uint32_t handle) {
+    unsigned i = handle - FONT_BASE;
+    return handle < FONT_BASE || i >= font_count ? 0 : fonts[i].face;
 }
 static int font_of(uint32_t handle, int *height, int *weight) {
     unsigned i = handle - FONT_BASE;
@@ -261,9 +265,18 @@ API(CreateFontA) {
     if (font_count < MAX_FONTS) {
         fonts[font_count].height = height;
         fonts[font_count].weight = weight ? weight : 400;
+        fonts[font_count].face = 0;
         h = FONT_BASE + font_count++;
     }
     pthread_mutex_unlock(&font_lock);
+    /* v32: with the English patch, the face it would have put in (docs/TH123E_ANALYSIS.md);
+       FreeType has to be up before the patch's fonts can be added to it */
+    if (h && glyphs_ready()) {
+        int face = th123e_font_face(ARG(c, 13) ? STR(ARG(c, 13)) : "");
+        pthread_mutex_lock(&font_lock);
+        fonts[h - FONT_BASE].face = face;
+        pthread_mutex_unlock(&font_lock);
+    }
     ret_stdcall(c, h, 14);
 }
 API(SelectObject) {
@@ -324,8 +337,19 @@ API(GetGlyphOutlineA) {
     sjis_to_utf16(mb, n, &wide, 1);
     int height, weight;
     current_font(dc, &height, &weight);
+    pthread_mutex_lock(&font_lock);
+    int face = font_face_of(*dc_font(dc));
+    pthread_mutex_unlock(&font_lock);
     GlyphMetrics m;
-    uint32_t r = glyph_gray4(height, weight, wide, &m, size && buf ? (uint8_t *)G(buf) : NULL, size && buf ? size : 0);
+    uint8_t *out = size && buf ? (uint8_t *)G(buf) : NULL;
+    uint32_t r = 0xFFFFFFFFu;
+    /* the patch's hook converts with MultiByteToWideChar and draws its own font: single
+       bytes as Latin-1 there; double-byte (Japanese) text, or a glyph that font lacks,
+       stays with Noto */
+    if (face > 0 && ch <= 0xFF)
+        r = glyph_gray4_face(height, weight, (uint16_t)ch, face, &m, out, out ? size : 0);
+    if (r == 0xFFFFFFFFu)
+        r = glyph_gray4(height, weight, wide, &m, out, out ? size : 0);
     /* GDI reports blank glyphs (spaces) as a 1x1 box with no bits; the game divides
        the size by the box height (0x411e6a) and its loading thread died on 0x0. */
     if (r != 0xFFFFFFFFu && (!m.black_box_x || !m.black_box_y)) {

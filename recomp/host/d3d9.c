@@ -277,6 +277,23 @@ report:;
 }
 #endif
 
+/* v30: where the texture packing time goes (microseconds, all workers together), and how
+   many textures UnlockRect had to compress on the game's own thread because the queue
+   was full; reported every 10 s while textures are stored. */
+static struct { uint64_t jobs, deflate, dxt, sync_n, sync_us, queue_full_bytes, at; } pack_stats;
+static void pack_report(void) { /* under texture_lock */
+    uint64_t now = platform_ticks_us();
+    if (now < pack_stats.at) return;
+    if (pack_stats.at && (pack_stats.jobs || pack_stats.sync_n))
+        trace("# texture packing: %llu jobs on the workers (deflate %llu ms, DXT5 %llu ms), %llu compressed on the calling thread in %llu ms (queue full)",
+              (unsigned long long)pack_stats.jobs, (unsigned long long)(pack_stats.deflate / 1000),
+              (unsigned long long)(pack_stats.dxt / 1000), (unsigned long long)pack_stats.sync_n,
+              (unsigned long long)(pack_stats.sync_us / 1000));
+    uint64_t at = now + 10000000;
+    memset(&pack_stats, 0, sizeof pack_stats);
+    pack_stats.at = at;
+}
+
 static void *pack_worker(void *arg) {
     (void)arg;
     for (;;) {
@@ -289,8 +306,12 @@ static void *pack_worker(void *arg) {
         uint32_t w = t->width, h = t->height;
         pthread_mutex_unlock(&texture_lock);
         uLongf zlen = 0;
+        uint64_t z0 = platform_ticks_us();
         uint8_t *packed = current ? deflate_texture(job.raw, job.bytes, &zlen) : NULL;
+        uint64_t z1 = platform_ticks_us();
         pthread_mutex_lock(&texture_lock);
+        pack_stats.jobs++;
+        pack_stats.deflate += z1 - z0;
         if (current && t->gen == job.gen) {
             install_packed(t, packed, zlen, w, h);
             t->raw = NULL;
@@ -309,10 +330,13 @@ static void *pack_worker(void *arg) {
             pthread_mutex_lock(&blocks_lock);
             int big = w * h > 1024 * 1024; /* where v26 hung: say where it stops */
             if (big) trace("# dxt worker: %ux%u encode", w, h);
+            uint64_t e0 = platform_ticks_us();
             dxt_cached_encode(job.raw, w, h, t->format, blocks);
+            uint64_t e1 = platform_ticks_us();
             if (big) trace("# dxt worker: %ux%u install", w, h);
             render_gl_begin(); /* the GL lock before texture_lock, as upload() takes them */
             pthread_mutex_lock(&texture_lock);
+            pack_stats.dxt += e1 - e0;
             if (t->gen == job.gen)
                 render_texture_install_dxt(t, blocks);
             pthread_mutex_unlock(&texture_lock);
@@ -351,6 +375,7 @@ static void texture_store(RenderTexture *t, const uint8_t *src) {
         jobs[job_tail++ % MAX_JOBS] = (PackJob){(unsigned)(t - textures), t->gen, raw, (uint32_t)bytes};
         pending_bytes += bytes;
         t->raw = raw;
+        pack_report();
         pthread_cond_signal(&job_ready);
         pthread_mutex_unlock(&texture_lock);
         return;
@@ -359,8 +384,13 @@ static void texture_store(RenderTexture *t, const uint8_t *src) {
     uint32_t gen = t->gen;
     pthread_mutex_unlock(&texture_lock);
     uLongf zlen = 0;
+    uint64_t s0 = platform_ticks_us();
     uint8_t *packed = deflate_texture(src, bytes, &zlen);
+    uint64_t s1 = platform_ticks_us();
     pthread_mutex_lock(&texture_lock);
+    pack_stats.sync_n++;
+    pack_stats.sync_us += s1 - s0;
+    pack_report();
     if (t->gen == gen)
         install_packed(t, packed, zlen, t->width, t->height);
     else

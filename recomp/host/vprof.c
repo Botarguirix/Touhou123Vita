@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAX_CPUS = 12, SLOTS = 4096, TOP = 20 };
+enum { MAX_CPUS = 16, SLOTS = 4096, TOP = 20 };
 const char *com_name(uint32_t fake, char *buf, unsigned size); /* com.c */
 static void ring_push(void);
 
@@ -143,13 +143,33 @@ void vprof_window(uint64_t from, uint64_t to, uint64_t work) {
     trace("%s", line);
 }
 
+/* v31: a finished thread gives its slot back. With 12 slots never freed, the loading
+   threads the game creates for each fight (0x408410, 0x43e5e0 again...) found none and
+   were never sampled, and the dead threads kept reporting their last function at 100 %. */
+void vprof_unregister(Cpu *c) {
+    if (!active) return;
+    pthread_mutex_lock(&lock);
+    for (unsigned i = 0; i < MAX_CPUS; i++)
+        if (slots[i].cpu == c) {
+            if (slots[i].total >= 200) { /* what it did since the last report */
+                trace("# prof: thread %08x ended after %u samples", slots[i].tag, slots[i].total);
+            }
+            memset(&slots[i], 0, sizeof slots[i]);
+        }
+    if (game == c) game = NULL;
+    pthread_mutex_unlock(&lock);
+}
+
 void vprof_register(Cpu *c, uint32_t tag) {
     static int checked;
     if (!checked) { checked = 1; active = enabled(); }
     if (!active) return;
     pthread_mutex_lock(&lock);
-    for (unsigned i = 0; i < MAX_CPUS; i++)
-        if (!slots[i].cpu || slots[i].cpu == c) { slots[i].cpu = c; slots[i].tag = tag; break; }
+    unsigned i = 0;
+    while (i < MAX_CPUS && slots[i].cpu != c) i++;          /* the same Cpu again */
+    if (i == MAX_CPUS) { i = 0; while (i < MAX_CPUS && slots[i].cpu) i++; }
+    if (i < MAX_CPUS) { memset(&slots[i], 0, sizeof slots[i]); slots[i].cpu = c; slots[i].tag = tag; }
+    else trace("# prof: no slot for thread %08x", tag);
     if (!started) {
         started = 1;
         pthread_t t;
