@@ -6,6 +6,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <stdint.h>
+#include <time.h>
+/* audio_mix.c times its mixing (trace counters); the harness has no platform layer */
+uint64_t platform_ticks_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u; }
+
 static void put(uint8_t *p, int x) { unsigned u = (unsigned)x & 65535; p[0]=(uint8_t)u; p[1]=(uint8_t)(u>>8); }
 static void positions(AudioVoice *v, unsigned expected) {
     uint32_t p=UINT32_MAX,w=UINT32_MAX; audio_voice_position(v,&p,&w); assert(p==expected && w==p);
