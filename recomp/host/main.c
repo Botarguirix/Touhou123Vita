@@ -147,6 +147,7 @@ int main(int argc, char **argv) {
     game_checks_init();
     vorbis_init();
     th123e_init();
+    dat_reader_init();
     d3d9_init();
     media_init();
     const char *frames = getenv("T123_FRAMES"); /* 0 = run until the window closes */

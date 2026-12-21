@@ -9,6 +9,8 @@ const ApiEntry win32_kernel32[]={{NULL,NULL}};
 const ApiEntry win32_other[]={{NULL,NULL}};
 void platform_log(const char *line) { (void)line; }
 uint64_t platform_ticks_us(void) { return 0; }
+void platform_sleep_ms(uint32_t ms) { (void)ms; }
+int host_stats(void) { return 0; }
 void com_summary(void) {}
 void rfile_close(void *r) { (void)r; }
 void find_close(void *f) { (void)f; }

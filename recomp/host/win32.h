@@ -66,6 +66,8 @@ int vprof_active(void);
 void render_draw_stats(char *out, size_t size, int reset); /* render_gl.c: DrawPrimitiveUP breakdown */
 void vprof_set_game(Cpu *c);
 void vprof_window(uint64_t from, uint64_t to, uint64_t work);
+void dat_reader_init(void);  /* dat_reader.c: native DAT read + XOR (0x41C1F0) */
+void vprof_unregister(Cpu *c); /* a finished guest thread frees its profiler slot */
 void vprof_register(Cpu *c, uint32_t tag); /* vprof.c: sampling profiler (prof.txt) */         /* stats.txt (Vita) / always (PC): per-call timing of Win32 and COM calls for the trace summary; off = no timer reads in the call path */
 int host_nosound(void);      /* nosound.txt (Vita) / T123_NOSOUND (PC): no audio output, mixing or music decoding */
 /* Text input (the Vita keyboard): synthetic window messages and the text the IME returns */
@@ -144,6 +146,7 @@ void game_checks_init(void); /* game_checks.c */
 void vorbis_init(void);      /* vorbis.c: native vorbisfile */
 void vorbis_stats(uint64_t *us, uint64_t *bytes);
 void th123e_init(void);      /* th123e.c: English patch resources */
+int th123e_font_face(const char *gdi_face); /* th123e.c: glyph.c face for a GDI face name (0: Noto) */
 void audio_out_start(void); /* audio_out_sdl.c (PC) / vita/audio_out_vita.c: plays audio_mix */
 #ifndef __vita__
 void profile_start(void); void profile_register_thread(uint32_t guest_id); void profile_write(void); /* profile_pc.c */

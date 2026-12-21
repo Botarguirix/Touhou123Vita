@@ -330,12 +330,17 @@ API(SetHandleCount) { ret_stdcall(c, ARG(c, 0), 1); }
      - stdio dropped and refilled its buffer on every fseek (SetFilePointer ~7 ms), so
        a seek only moves the position here, small reads come from one cached block and
        large reads go straight to the card. */
-enum { RFILE_SLOTS = 8, RFILE_BLOCK = 32 * 1024 };
+/* v31: adaptive block. With fixed 32 KiB blocks a fight's load made ~1240 card reads per
+   10 s at ~6 ms each (~5-8 MiB/s); fixed 256 KiB blocks read ~10 MiB/s but fetched 2-4
+   times the bytes asked for (the reads jump around the archive) and the load took 52 s
+   instead of 24. A block that continues the previous one doubles, up to 256 KiB; a jump
+   starts again at 32 KiB. */
+enum { RFILE_SLOTS = 8, RFILE_BLOCK = 256 * 1024, RFILE_MIN_BLOCK = 32 * 1024 };
 typedef struct {
     char path[256];
     int fd, in_use;
     int64_t size, pos, block_off;
-    uint32_t block_len;
+    uint32_t block_len, next_len;
     uint8_t block[RFILE_BLOCK];
 } RFile;
 static RFile *rfiles[RFILE_SLOTS];
@@ -416,8 +421,34 @@ void rfile_close(void *p) {
     free(r);
 }
 
+/* v31: DAT read volume and card time, every 10 s while the DAT files are read */
+static struct { uint64_t calls, bytes, preads, pread_bytes, pread_us, at; } rf_stats;
+static int32_t rf_read_timed(int fd, void *dst, uint32_t n, int64_t off) {
+    uint64_t t0 = platform_ticks_us();
+    int32_t k = rf_read_at(fd, dst, n, off);
+    rf_stats.preads++;
+    rf_stats.pread_bytes += k > 0 ? (uint32_t)k : 0;
+    rf_stats.pread_us += platform_ticks_us() - t0;
+    return k;
+}
+static void rf_report(void) {
+    uint64_t now = platform_ticks_us();
+    if (now < rf_stats.at) return;
+    if (rf_stats.at && rf_stats.calls)
+        trace("# DAT reads: %llu ReadFile calls, %llu KiB; %llu card reads, %llu KiB in %llu ms",
+              (unsigned long long)rf_stats.calls, (unsigned long long)(rf_stats.bytes >> 10),
+              (unsigned long long)rf_stats.preads, (unsigned long long)(rf_stats.pread_bytes >> 10),
+              (unsigned long long)(rf_stats.pread_us / 1000));
+    uint64_t at = now + 10000000;
+    memset(&rf_stats, 0, sizeof rf_stats);
+    rf_stats.at = at;
+}
+
 static uint32_t rfile_read(RFile *r, uint8_t *dst, uint32_t n) {
     uint32_t done = 0;
+    rf_report(); /* the counters are per process; the loading thread is the reader */
+    rf_stats.calls++;
+    rf_stats.bytes += n;
     while (done < n && r->pos < r->size) {
         int64_t in_block = r->pos - r->block_off;
         if (r->block_off >= 0 && in_block >= 0 && in_block < r->block_len) {
@@ -426,14 +457,17 @@ static uint32_t rfile_read(RFile *r, uint8_t *dst, uint32_t n) {
             memcpy(dst + done, r->block + in_block, k);
             done += k;
             r->pos += k;
-        } else if (n - done >= RFILE_BLOCK) {
-            int32_t k = rf_read_at(r->fd, dst + done, n - done, r->pos);
+        } else if (n - done >= RFILE_MIN_BLOCK) {
+            int32_t k = rf_read_timed(r->fd, dst + done, n - done, r->pos);
             if (k <= 0) break;
             done += (uint32_t)k;
             r->pos += k;
         } else {
-            int32_t k = rf_read_at(r->fd, r->block, RFILE_BLOCK, r->pos);
+            int sequential = r->block_off >= 0 && r->pos == r->block_off + r->block_len;
+            uint32_t len = sequential && r->next_len ? r->next_len : RFILE_MIN_BLOCK;
+            int32_t k = rf_read_timed(r->fd, r->block, len, r->pos);
             if (k <= 0) break;
+            r->next_len = len * 2 > RFILE_BLOCK ? RFILE_BLOCK : len * 2;
             r->block_off = r->pos;
             r->block_len = (uint32_t)k;
         }

@@ -13,7 +13,7 @@ Hechos medidos (fuentes: historial de `origin/main` hasta `1ae065d`, y el trace 
 | Render en Vita (vitaGL) | **Hecho.** Presupuesto de GPU con LRU, texturas deflate en memoria, 1024×1024, fondos a media resolución | commits 24–28 oct |
 | Audio | **Hecho.** DirectSound → mezclador PCM → `sceAudioOut`, vorbis nativo | commit 26 oct |
 | Combate en Vita real | **Funciona**, con FPS por debajo de 60 | ver abajo |
-| Traducción inglesa (`th123e.dat`) | **Fase 1 hecha**: los 426 recursos, servidos desde una caché. Faltan las fuentes TTF, los cambios de fuente, la maquetación y las 80 cadenas del exe | commit e9ad62d; plan en [TH123E_ANALYSIS.md](TH123E_ANALYSIS.md) |
+| Traducción inglesa (`th123e.dat` + `th123e.dll`) | **Fases 1, 2 y 3a hechas y comprobadas en la Vita** (v0.3.1): los 426 recursos, las fuentes del parche, sus cadenas del EXE, la maquetación y los cambios de fuente. Falta la 3b: ancho proporcional, separador `\,` de los CSV y tres ganchos sin clasificar | [TH123E_ANALYSIS.md](TH123E_ANALYSIS.md); commits e9ad62d, v32, v33 |
 | Roster 10.5 (`th105a/b.dat`) | Soportado por la ruta de `configex123.ini`; **sin verificar en Vita** | README |
 | Sockets (WS2_32) | **Stub**: todo falla con `WSAENETDOWN` | commit 862efaa |
 
@@ -35,13 +35,13 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 | **20 personajes** (9 propios, incluido Namazu, + roster de 10.5) | `th105a/b.dat` en la tarjeta; memoria de texturas por personaje | Combate Reimu vs. otros probado; **barrido de los 20 pendiente** |
 | **Escenarios** (muchos con fondos 640×640+) | Fondos a media resolución ya hecho | Pendiente barrido |
 | **Clima** (el de 10.5 más tipos nuevos) y **efectos D3DX** | Los 3 efectos reescritos; vértices XYZW de efectos corregidos el 28 oct | Pendiente verificar Utsuho y clima |
-| **Mazo de 20 cartas / Spell Cards** | Editor de mazos (ratón en PC) | **Pendiente: mapear a botones/táctil** |
-| **Story** (con diálogos y finales) | Texto japonés/inglés (FreeType + Noto); guardado | **Final alcanzado con el primer personaje**; faltan los demás |
-| **Arcade** | Igual que Story | **Crash total a media partida** (antes de las mejoras de rendimiento); hay que reproducirlo con el build actual |
+| **Mazo de 20 cartas / Spell Cards** | Editor de mazos (ratón en PC) | **Verificado por el usuario (dic 2026):** se editan y se guardan con los botones |
+| **Story** (con diálogos y finales) | Texto japonés/inglés (FreeType + Noto); guardado | **Verificado por el usuario (dic 2026):** recorridos completos sin problemas |
+| **Arcade** | Igual que Story | **Verificado por el usuario (dic 2026):** recorridos completos sin cuelgues. El único fallo (la capa de un personaje) se resolvió quitando esa textura |
 | **VS CPU** | — | **Funciona** |
 | **VS Player (2P local)** | Dos mandos. Una Vita tiene uno solo | **Inviable en una Vita sola → ADHOC (sección 4)** |
 | **Practice** | — | **Verificado completo** |
-| **Replay** (grabar y ver) | `FindFirstFile` (hecho), x87 determinista | **Verificado**; falta confirmar que sigue grabando replays nuevos y cómo acceder a más de los visibles; falta prueba de determinismo con replays de PC |
+| **Replay** (grabar y ver) | `FindFirstFile` (hecho), x87 determinista | **Verificado**; el usuario confirma que se graban y se guardan bien (dic 2026). Falta la prueba de determinismo con replays de PC |
 | **Network** (cliente/servidor/espectador por UDP) | WS2_32 sobre SceNet | **Pendiente (sección 4)** |
 | **Perfiles, mazos, score, config** | Guardado en `ux0:data/touhou123vita/` | Rutas mapeadas; **escritura entre sesiones sin verificar** |
 | **Music Room, Result** | — | **Verificados completos** |
@@ -62,6 +62,18 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 
 ### P1 — Llegar a 60 FPS estables (hito actual)
 
+**Medido el 21 dic 2026** (Vita .74, VS Com Reimu contra Sanae en Hakurei Shrine, `tools/vita_fight_run.sh`, resumen con `tools/trace_fight_summary.py`):
+
+- **En pelea se dibujan el 97–99 % de los pasos.** El hilo del juego espera el 35–52 % del tiempo, así que la CPU no es el límite medio. Los fotogramas perdidos son pasos largos de 20–60 ms, casi todos subidas de textura en el primer dibujo (`upload` de 30–46 ms dentro de `DrawPrimitiveUP`).
+- `f_00820230` (`_ftol2` del CRT) se lleva el 5–7 % del hilo del juego en pelea: candidato a función nativa.
+- `preload.txt` (subir al hacer `UnlockRect`) **empeora**: los menús llenan la GPU (52 MiB) y en pelea se dibuja menos (533–590 de 600). Se queda apagado.
+- v30: A1R5G5B5/X1R5G5B5 se suben como RGBA5551 de 16 bits nativos (antes, RGBA8): mitad de memoria en la GPU para esas texturas. Se ve bien en la Vita; `tex5551off.txt` lo apaga. En esta pelea la memoria no llega al límite, así que no cambia los fotogramas.
+- **Criterio de salida de P1 cumplido** (21 dic, v31): 10 min seguidos en Práctica con entradas variadas, 99,2 % de los pasos dibujados, sin fallos del invitado ni de la GPU; el peor paso, 141 ms.
+- **La carga de la pelea tardaba 32–45 s.** Los hilos de empaquetado (deflate + DXT5, línea `# texture packing`) trabajan 3,6–5,4 s de cada 10 s y la cola nunca se llena: no eran el límite.
+- v31: el perfilador no veía los hilos de carga, porque sus 12 huecos no se liberaban nunca; ahora se liberan al terminar el hilo. Con eso, el hilo de carga salía 57 % en `ReadFile` y 32 % en `0x41C1F0`, el `Read` del lector de DAT, que descifra byte a byte. Ese método es ahora nativo (`dat_reader.c`, vía su vtable; `dat-reader-off.txt` lo apaga). **Carga: 23–24 s** (dos ejecuciones).
+- Lo que queda de la carga es casi todo la tarjeta: ~100 MiB pedidos por carga a ~9 MiB/s (línea `# DAT reads`). Con bloques fijos de 256 KiB se leía de 2 a 4 veces más y tardaba 52 s; el bloque adaptativo (32 KiB, que dobla en las lecturas seguidas) queda igual que 32 KiB fijos.
+
+
 Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **El push a GitHub se hace al llegar a este hito**, no antes.
 
 1. **Medir primero.** Compilar con los temporizadores de subida (ya añadidos), correr una pelea de 5 min y pasar el trace. Decide dónde está el costo real: inflate, conversión, `glTexSubImage2D` o hacer espacio.
@@ -74,6 +86,8 @@ Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **E
 **Salida:** trace de 10 min en pelea con ≥ 95 % de frames dentro de 16,7 ms, sin crashes de GPU ni de memoria.
 
 ### P2 — Cobertura de modos (v1 offline)
+
+**Estado (dic 2026), según las pruebas del usuario en la Vita:** Arcade y Story se completan sin problemas; los mazos se editan y se guardan; los replays se graban y se guardan. El único fallo visto (la capa de un personaje) se resolvió quitando esa textura. Quedan: el barrido sistemático de los 20 personajes y de todos los escenarios, y los replays de PC (determinismo x87).
 
 Matriz de pruebas por modo, personaje y escenario, ejecutada en Vita3K y repartida entre las 5 Vitas.
 
