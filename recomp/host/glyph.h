@@ -11,4 +11,10 @@ typedef struct {
 int glyph_init(const char *font_path);
 uint32_t glyph_gray4(int height, int weight, uint16_t code, GlyphMetrics *gm,
                      uint8_t *buf, uint32_t size);
+/* v32: more faces from memory (the data must stay alive); returns their id (>= 1) or -1.
+   glyph_find_face: the id of a face by family name, 0 (the main face) if none. */
+int glyph_add_memory_face(const char *family, const uint8_t *data, uint32_t size);
+int glyph_find_face(const char *family);
+uint32_t glyph_gray4_face(int height, int weight, uint16_t code, int face_id, GlyphMetrics *gm,
+                          uint8_t *buf, uint32_t size);
 #endif

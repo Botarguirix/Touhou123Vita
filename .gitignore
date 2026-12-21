@@ -16,3 +16,4 @@ __pycache__/
 *.rep
 *.pf
 *.log
+tools/local.env

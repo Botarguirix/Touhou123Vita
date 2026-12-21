@@ -41,6 +41,14 @@ def run(cmd, **kw):
     return result
 
 
+def segment_gap(elf):
+    """Bytes between the end of the first LOAD segment (code) and the start of the second."""
+    loads = [l.split() for l in run([BIN / "arm-vita-eabi-readelf.exe", "-lW", elf]).stdout.splitlines()
+             if l.strip().startswith("LOAD")]
+    (code, data) = loads[:2]
+    return int(data[2], 16) - (int(code[2], 16) + int(code[5], 16))
+
+
 def compile_one(task):
     src, obj, flags, deps = task
     newest = max([src.stat().st_mtime] + [d.stat().st_mtime for d in deps])
@@ -93,7 +101,20 @@ def main() -> None:
     work = Path(link_dir) if link_dir else out
     work.mkdir(parents=True, exist_ok=True)
     elf, velf, self_, sfo = work / "t123.elf", work / "t123.velf", work / "eboot.bin", work / "param.sfo"
-    run([CC, "-Wl,-q", "-Wl,-z,nocopyreloc", *[t[1] for t in tasks], *LIBS, "-o", elf])
+    link = [CC, "-Wl,-q", "-Wl,-z,nocopyreloc", *[t[1] for t in tasks], *LIBS, "-o", elf]
+    run(link)
+    # vita-elf-create appends ~4 KiB of SCE data at the end of the code segment and fails
+    # ("Cannot allocate N bytes for SCE data at end of segment 0; segment 1 overlaps",
+    # 0xC0000374 on Windows) when the data segment, aligned to 64 KiB, starts closer than
+    # that. Then a padding block in .rodata pushes the data segment one alignment step on.
+    gap = segment_gap(elf)
+    if gap < 8192:
+        pad_src, pad_obj = objs / "t123_pad.c", objs / "t123_pad.o"
+        size = (gap - 8192) % 0x10000 or 0x10000
+        pad_src.write_text(f"__attribute__((used)) const char t123_segment_pad[{size}] = {{1}};\n")
+        run([CC, "-c", pad_src, "-o", pad_obj])
+        run(link[:-2] + [pad_obj, "-o", elf])
+        print(f"code segment {gap} bytes from the data segment: relinked with {size} bytes of padding, now {segment_gap(elf)}")
     run([BIN / "vita-elf-create.exe", elf, velf])
     run([BIN / "vita-make-fself.exe", "-c", velf, self_])
     run([BIN / "vita-mksfoex.exe", "-s", "APP_VER=00.01", "-s", f"TITLE_ID={TITLE_ID}", TITLE, sfo])
@@ -116,6 +137,14 @@ def main() -> None:
             q.save(png)
         if (sce_sys / "pic0.png").exists():
             extra = ["-a", f"{sce_sys / 'pic0.png'}=sce_sys/pic0.png"]
+        # full-colour boot picture (the sce_sys PNGs are 8-bit indexed); user art, not in git
+        splash = art.parent / "splash.png"
+        if splash.exists():
+            extra += ["-a", f"{splash}=assets/splash.png"]
+        # replacement game images packed into the VPK (th123e.c reads app0:assets/override
+        # after the user's own <data>/override); user art, not in git
+        for png in sorted((art.parent / "override").glob("*.png")):
+            extra += ["-a", f"{png}=assets/override/{png.name}"]
     font = ROOT / "assets/font.rgba"
     if not font.exists():
         run([sys.executable, ROOT / "tools/font.py", ROOT / "assets"])
