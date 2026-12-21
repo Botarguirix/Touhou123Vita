@@ -13,7 +13,7 @@ Hechos medidos (fuentes: historial de `origin/main` hasta `1ae065d`, y el trace 
 | Render en Vita (vitaGL) | **Hecho.** Presupuesto de GPU con LRU, texturas deflate en memoria, 1024×1024, fondos a media resolución | commits 24–28 oct |
 | Audio | **Hecho.** DirectSound → mezclador PCM → `sceAudioOut`, vorbis nativo | commit 26 oct |
 | Combate en Vita real | **Funciona**, con FPS por debajo de 60 | ver abajo |
-| Traducción inglesa (`th123e.dat`) | **Fases 1 y 2 hechas**: los 426 recursos y las fuentes del parche (MonoSpatialModSWR en lugar de MS Gothic, comprobado en la Vita). Faltan los cambios de fuente según el texto, la maquetación y las 80 cadenas del exe (análisis en el PR #3) | commits e9ad62d, v32 |
+| Traducción inglesa (`th123e.dat` + `th123e.dll`) | **Fases 1, 2 y 3a hechas y comprobadas en la Vita** (v0.3.1): los 426 recursos, las fuentes del parche, sus cadenas del EXE, la maquetación y los cambios de fuente. Falta la 3b: ancho proporcional, separador `\,` de los CSV y tres ganchos sin clasificar | [TH123E_ANALYSIS.md](TH123E_ANALYSIS.md); commits e9ad62d, v32, v33 |
 | Roster 10.5 (`th105a/b.dat`) | Soportado por la ruta de `configex123.ini`; **sin verificar en Vita** | README |
 | Sockets (WS2_32) | **Stub**: todo falla con `WSAENETDOWN` | commit 862efaa |
 

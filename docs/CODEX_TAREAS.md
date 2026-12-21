@@ -29,7 +29,7 @@ edita solo los archivos que indica la tarea y termina con el informe final.
 | T12 | Mezclador de audio para DirectSound | Alta, audio | Pendiente |
 | T13 | Informe de trazas (`trace_report.py`) | Media, medición de la carga en Vita | Pendiente |
 | T14 | Recursión infinita al cerrar tras fallar `CreateDevice` | Baja | Pendiente |
-| T15 | Análisis de la traducción al inglés `th123e` (v1.1a) | Alta | Pendiente |
+| T15 | Análisis de la traducción al inglés `th123e` (v1.1a) | Alta | **Hecha** por Claude el 21 dic 2026: [TH123E_ANALYSIS.md](TH123E_ANALYSIS.md) |
 
 ### Reglas comunes de T7–T14 (fases H2–H4)
 
