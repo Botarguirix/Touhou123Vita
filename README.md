@@ -1,4 +1,4 @@
-# Touhou123Vita — beta 0.3.0
+# Touhou123Vita — beta 0.3.1
 **ULTRA IA VIBECODED!**
 **Touhou 12.3: Hisoutensoku for PS Vita / para PS Vita** · Static recompilation / Recompilación estática (x86 → C → ARM).
 
@@ -19,7 +19,7 @@ Proyecto de fans no afiliado a **Team Shanghai Alice, Twilight Frontier ni Sony*
 | Requisito | Detalle |
 |---|---|
 | Consola | PS Vita preparada para ejecutar homebrew (HENkaku/Ensō según tu instalación) y VitaShell para instalar el VPK y copiar archivos. |
-| Port | [Touhou123Vita beta 0.3.0](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.0-beta). No necesitas VitaSDK ni compilar para instalar este VPK. |
+| Port | [Touhou123Vita beta 0.3.1](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.1-beta). No necesitas VitaSDK ni compilar para instalar este VPK. |
 | Juego | **Touhou 12.3: Hisoutensoku, versión japonesa original 1.10a**, de tu copia legal. La versión 1.01 y los ejecutables modificados no son la entrada compatible. |
 | Archivos obligatorios | `th123.exe`, `th123a.dat`, `th123b.dat` y `th123c.dat` de esa instalación. **También necesitas el EXE en la Vita**, aunque instales el VPK. |
 | Compilador de shaders | Tu módulo `libshacccg.suprx` instalado en **`ur0:data/libshacccg.suprx`**. vitaGL lo necesita; no se distribuye aquí. |
@@ -41,7 +41,7 @@ Debe coincidir con el hash anterior (mayúsculas/minúsculas no importan). Conse
 
 ### Instalación paso a paso
 
-1. Descarga `Touhou123Vita-beta-0.3.0.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
+1. Descarga `Touhou123Vita-beta-0.3.1.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
 2. En VitaShell, crea **`ux0:data/touhou123vita/`** y copia directamente dentro los cuatro archivos obligatorios de tu instalación legal. No los dejes dentro de otra subcarpeta ni dentro de un ZIP.
 3. Comprueba que tu módulo de shaders está en **`ur0:data/libshacccg.suprx`** (es `ur0:`, no `ux0:`).
 4. Abre **Touhou12.3Vita Hisoutensoku** desde LiveArea. La carga inicial puede tardar; esta alpha no garantiza cargas rápidas ni rendimiento constante.
@@ -148,7 +148,7 @@ This fan project is not affiliated with **Team Shanghai Alice, Twilight Frontier
 | Requirement | Details |
 |---|---|
 | Console | A homebrew-enabled PS Vita (HENkaku/Ensō as appropriate for your setup), with VitaShell to install the VPK and transfer files. |
-| Port | [Touhou123Vita beta 0.3.0](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.0-beta). Installing this VPK does not require VitaSDK or compiling the port. |
+| Port | [Touhou123Vita beta 0.3.1](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.1-beta). Installing this VPK does not require VitaSDK or compiling the port. |
 | Game | Your lawful copy of **Touhou 12.3: Hisoutensoku, original Japanese version 1.10a**. Version 1.01 and modified executables are not compatible inputs. |
 | Required files | `th123.exe`, `th123a.dat`, `th123b.dat` and `th123c.dat` from that installation. **The EXE must also be copied to the Vita**, even when using the prebuilt VPK. |
 | Shader compiler | Your own `libshacccg.suprx` at **`ur0:data/libshacccg.suprx`**, required by vitaGL; not supplied here. |
@@ -170,7 +170,7 @@ Keep the original 1.10a executable; do not replace it with an English patch laun
 
 ### Installation
 
-1. Download `Touhou123Vita-beta-0.3.0.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
+1. Download `Touhou123Vita-beta-0.3.1.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
 2. Create **`ux0:data/touhou123vita/`** and copy the four required files from your lawful game installation directly into it. Do not put them in an extra subfolder or ZIP archive.
 3. Verify your shader compiler is at **`ur0:data/libshacccg.suprx`** (`ur0:`, not `ux0:`).
 4. Launch **Touhou12.3Vita Hisoutensoku** from LiveArea. Initial loading may take a while; this alpha does not guarantee fast loading or consistent performance.
