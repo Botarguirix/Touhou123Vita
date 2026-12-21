@@ -13,7 +13,7 @@ Hechos medidos (fuentes: historial de `origin/main` hasta `1ae065d`, y el trace 
 | Render en Vita (vitaGL) | **Hecho.** Presupuesto de GPU con LRU, texturas deflate en memoria, 1024×1024, fondos a media resolución | commits 24–28 oct |
 | Audio | **Hecho.** DirectSound → mezclador PCM → `sceAudioOut`, vorbis nativo | commit 26 oct |
 | Combate en Vita real | **Funciona**, con FPS por debajo de 60 | ver abajo |
-| Traducción inglesa (`th123e.dat`) | **Hecho** como caché (426 recursos) | commit e9ad62d |
+| Traducción inglesa (`th123e.dat`) | **Fases 1 y 2 hechas**: los 426 recursos y las fuentes del parche (MonoSpatialModSWR en lugar de MS Gothic, comprobado en la Vita). Faltan los cambios de fuente según el texto, la maquetación y las 80 cadenas del exe (análisis en el PR #3) | commits e9ad62d, v32 |
 | Roster 10.5 (`th105a/b.dat`) | Soportado por la ruta de `configex123.ini`; **sin verificar en Vita** | README |
 | Sockets (WS2_32) | **Stub**: todo falla con `WSAENETDOWN` | commit 862efaa |
 
@@ -68,6 +68,7 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 - `f_00820230` (`_ftol2` del CRT) se lleva el 5–7 % del hilo del juego en pelea: candidato a función nativa.
 - `preload.txt` (subir al hacer `UnlockRect`) **empeora**: los menús llenan la GPU (52 MiB) y en pelea se dibuja menos (533–590 de 600). Se queda apagado.
 - v30: A1R5G5B5/X1R5G5B5 se suben como RGBA5551 de 16 bits nativos (antes, RGBA8): mitad de memoria en la GPU para esas texturas. Se ve bien en la Vita; `tex5551off.txt` lo apaga. En esta pelea la memoria no llega al límite, así que no cambia los fotogramas.
+- **Criterio de salida de P1 cumplido** (21 dic, v31): 10 min seguidos en Práctica con entradas variadas, 99,2 % de los pasos dibujados, sin fallos del invitado ni de la GPU; el peor paso, 141 ms.
 - **La carga de la pelea tardaba 32–45 s.** Los hilos de empaquetado (deflate + DXT5, línea `# texture packing`) trabajan 3,6–5,4 s de cada 10 s y la cola nunca se llena: no eran el límite.
 - v31: el perfilador no veía los hilos de carga, porque sus 12 huecos no se liberaban nunca; ahora se liberan al terminar el hilo. Con eso, el hilo de carga salía 57 % en `ReadFile` y 32 % en `0x41C1F0`, el `Read` del lector de DAT, que descifra byte a byte. Ese método es ahora nativo (`dat_reader.c`, vía su vtable; `dat-reader-off.txt` lo apaga). **Carga: 23–24 s** (dos ejecuciones).
 - Lo que queda de la carga es casi todo la tarjeta: ~100 MiB pedidos por carga a ~9 MiB/s (línea `# DAT reads`). Con bloques fijos de 256 KiB se leía de 2 a 4 veces más y tardaba 52 s; el bloque adaptativo (32 KiB, que dobla en las lecturas seguidas) queda igual que 32 KiB fijos.

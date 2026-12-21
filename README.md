@@ -105,6 +105,15 @@ Esta configuración coincide con los archivos locales y la traducción de rutas 
 
 Los comandos especiales combinan direcciones con A/B/C/D según el personaje. **No hay un botón dedicado a guardia**. Un perfil de teclado personalizado puede cambiar las acciones resultantes: el port envía las teclas de la tabla. Mapeo comprobado en [`input_map.c`](recomp/host/input_map.c); atajo de salida en [`render_gl.c`](recomp/host/render_gl.c).
 
+### Imágenes propias (carpeta `override`)
+
+Puedes sustituir cualquier imagen del juego por un PNG tuyo: ponlo en `ux0:data/touhou123vita/override/` con el nombre del recurso en minúsculas, cambiando `/` por `_` y `.cv2` por `.png`. Tiene prioridad sobre el parche inglés y sobre los DAT. Por ejemplo, el logo de la pantalla de título son dos imágenes de 400×200 con fondo transparente:
+
+- `data_scene_title_1_titlel.png` (pantalla de título)
+- `data_scene_title_2_title.png` (detrás del menú)
+
+Las imágenes son tuyas: el proyecto no incluye ninguna. Para volver a las originales, borra la carpeta.
+
 ### Estado y solución de problemas
 
 Es una **alpha experimental**, no un port terminado. Hay informes de título, menús y combates en hardware; persisten problemas de audio, rendimiento y estabilidad. Completar Story/Arcade no está verificado para este paquete. Netplay, dos jugadores locales, sticks y táctil no están soportados; Vita3K no es una plataforma de juego soportada para esta alpha.
@@ -211,6 +220,15 @@ This setup matches the local files and the port's path translation. **Unlocking 
 | Analog sticks and touch surfaces | Not mapped | — |
 
 Special moves combine directions and A/B/C/D according to the character. **There is no dedicated guard button.** Custom keyboard profiles may change the resulting actions: the port sends the keys shown above. See [`input_map.c`](recomp/host/input_map.c) and the exit shortcut in [`render_gl.c`](recomp/host/render_gl.c).
+
+### Your own images (`override` folder)
+
+Any game image can be replaced with a PNG of your own: put it in `ux0:data/touhou123vita/override/`, named after the resource in lower case with `/` as `_` and `.cv2` as `.png`. It takes priority over the English patch and the DAT files. For example, the title logo is two 400×200 images with a transparent background:
+
+- `data_scene_title_1_titlel.png` (title screen)
+- `data_scene_title_2_title.png` (behind the menu)
+
+The images are yours; the project ships none. Delete the folder to go back to the original ones.
 
 ### Status and troubleshooting
 
