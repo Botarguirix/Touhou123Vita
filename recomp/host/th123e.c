@@ -12,8 +12,12 @@
  * opened through the game's own CreateFileA/SetFilePointer imports, so the original
  * reader object works unchanged. Other names go to the original function.
  *
- * Not covered yet (later phases): fonts, the 80 strings inside the EXE, layout tweaks. */
+ * Phase 2 (v32): the patch's three TTF fonts are kept in memory and MS Gothic is drawn
+ * with MonoSpatialModSWR, as the DLL does (th123e_font_face, used by CreateFontA).
+ * Not covered yet: the per-context font switches, the layout tweaks and the 80 strings
+ * inside the EXE (docs/TH123E_ANALYSIS.md). */
 #include "win32.h"
+#include "glyph.h"
 
 #include <png.h>
 #include <pthread.h>
@@ -55,6 +59,15 @@ static const Entry *lookup(const char *name) {
     Entry key;
     normalize(name, key.name, sizeof key.name);
     return entry_count ? bsearch(&key, entries, entry_count, sizeof *entries, entry_cmp) : NULL;
+}
+/* v32: the user's own replacement images (override/), before the patch and the DAT files */
+static Entry *ov_entries;
+static unsigned ov_count;
+static uint32_t ov_path_guest;
+static const Entry *lookup_override(const char *name) {
+    Entry key;
+    normalize(name, key.name, sizeof key.name);
+    return ov_count ? bsearch(&key, ov_entries, ov_count, sizeof *ov_entries, entry_cmp) : NULL;
 }
 
 /* -- conversion --------------------------------------------------------------------------- */
@@ -140,6 +153,119 @@ static uint8_t *read_file(const char *path, size_t *size) {
     fclose(f);
     *size = data ? (size_t)n : 0;
     return data;
+}
+
+/* -- fonts (phase 2) ------------------------------------------------------------------------- */
+enum { MAX_TTF = 4 };
+static struct { char family[64]; uint8_t *data; uint32_t size; } ttf[MAX_TTF];
+static unsigned ttf_count;
+static int fonts_off;
+
+/* The ZIP's .ttf entries, inflated and kept (FreeType reads them on every glyph). */
+static void extract_fonts(const uint8_t *zip, size_t zip_size) {
+    size_t eocd = zip_size >= 22 ? zip_size - 22 : 0;
+    while (eocd > 0 && le32(zip + eocd) != 0x06054b50u) eocd--;
+    if (le32(zip + eocd) != 0x06054b50u) return;
+    unsigned count = le16(zip + eocd + 10);
+    size_t dir = le32(zip + eocd + 16);
+    for (unsigned i = 0; i < count && dir + 46 <= zip_size && ttf_count < MAX_TTF; i++) {
+        const uint8_t *c = zip + dir;
+        if (le32(c) != 0x02014b50u) break;
+        unsigned method = le16(c + 10), name_len = le16(c + 28), extra = le16(c + 30), comment = le16(c + 32);
+        size_t csize = le32(c + 20), usize = le32(c + 24), local = le32(c + 42);
+        char name[256] = "";
+        memcpy(name, c + 46, name_len < 255 ? name_len : 255);
+        dir += 46 + name_len + extra + comment;
+        size_t len = strlen(name);
+        if (len <= 4 || strcmp(name + len - 4, ".ttf") || local + 30 > zip_size) continue;
+        const uint8_t *data = zip + local + 30 + le16(zip + local + 26) + le16(zip + local + 28);
+        if (data + csize > zip + zip_size) continue;
+        uint8_t *raw = method == 0 ? malloc(usize ? usize : 1) : method == 8 ? inflate_raw(data, csize, usize) : NULL;
+        if (!raw) continue;
+        if (method == 0) memcpy(raw, data, usize);
+        snprintf(ttf[ttf_count].family, sizeof ttf[0].family, "%.*s", (int)(len - 4), name);
+        ttf[ttf_count].data = raw;
+        ttf[ttf_count].size = (uint32_t)usize;
+        ttf_count++;
+    }
+    trace("# th123e: %u fonts kept for the GDI text", ttf_count);
+}
+
+/* CreateFontA's face name -> glyph.c face (0 = Noto). The DLL puts MonoSpatialModSWR in
+   place of every "ＭＳ ゴシック" (cp932 82 6C 82 72 ...). Called with FreeType up. */
+int th123e_font_face(const char *gdi_face) {
+    static int added = 0, mono = 0;
+    if (fonts_off || !ttf_count) return 0;
+    if (!added) {
+        added = 1;
+        for (unsigned i = 0; i < ttf_count; i++) {
+            int id = glyph_add_memory_face(ttf[i].family, ttf[i].data, ttf[i].size);
+            trace("# th123e: font %s -> glyph face %d", ttf[i].family, id);
+        }
+        mono = glyph_find_face("MonoSpatialModSWR");
+    }
+    return !strncmp(gdi_face, "\x82\x6c\x82\x72", 4) ? mono : 0;
+}
+
+/* -- override/ (v32) ------------------------------------------------------------------------- */
+/* PNG files in <data>/override/ named like the patch's entries (the resource path in lower
+   case with '/' as '_' and .png for .cv2, e.g. data_scene_title_2_title.png) replace that
+   resource. They are the user's own files; override.cache is rebuilt from them at every
+   start, in the same layout as th123e.cache. */
+#include <dirent.h>
+static void build_overrides(void) {
+    char dir_path[1100], cache_path[1100];
+    snprintf(dir_path, sizeof dir_path, "%s/override", host_data_dir);
+    snprintf(cache_path, sizeof cache_path, "%s/override.cache", host_data_dir);
+    DIR *d = opendir(dir_path);
+    if (!d) return;
+    enum { MAX_OV = 64 };
+    Entry *list = calloc(MAX_OV, sizeof *list);
+    uint8_t **payload = calloc(MAX_OV, sizeof *payload);
+    unsigned n = 0;
+    struct dirent *de;
+    while (list && payload && n < MAX_OV && (de = readdir(d))) {
+        size_t len = strlen(de->d_name);
+        if (len <= 4 || len >= sizeof list[0].name || strcmp(de->d_name + len - 4, ".png")) continue;
+        char path[1400];
+        snprintf(path, sizeof path, "%s/%s", dir_path, de->d_name);
+        size_t size = 0, out_size = 0;
+        uint8_t *png = read_file(path, &size);
+        uint8_t *out = png ? png_to_cv2(png, size, &out_size) : NULL;
+        free(png);
+        if (!out) { trace("# override: cannot decode %s", de->d_name); continue; }
+        normalize(de->d_name, list[n].name, sizeof list[n].name);
+        list[n].size = (uint32_t)out_size;
+        payload[n++] = out;
+    }
+    closedir(d);
+    uint32_t offset = (uint32_t)(sizeof CACHE_MAGIC + 8 + (size_t)n * sizeof *list);
+    for (unsigned i = 0; i < n; i++) { /* the DAT cipher, keyed by where it sits in the cache */
+        list[i].offset = offset;
+        uint8_t key = (uint8_t)((offset >> 1) | 0x23);
+        for (size_t k = 0; k < list[i].size; k++) payload[i][k] ^= key;
+        offset += list[i].size;
+    }
+    FILE *f = n ? fopen(cache_path, "wb") : NULL;
+    int ok = f != NULL;
+    if (f) {
+        uint32_t head[2] = {0, n};
+        ok = fwrite(CACHE_MAGIC, 1, sizeof CACHE_MAGIC, f) == sizeof CACHE_MAGIC && fwrite(head, 4, 2, f) == 2 &&
+             fwrite(list, sizeof *list, n, f) == n;
+        for (unsigned i = 0; ok && i < n; i++) ok = fwrite(payload[i], 1, list[i].size, f) == list[i].size;
+        ok = fclose(f) == 0 && ok;
+    }
+    for (unsigned i = 0; i < n; i++) free(payload[i]);
+    free(payload);
+    if (ok) {
+        qsort(list, n, sizeof *list, entry_cmp);
+        ov_entries = list;
+        ov_count = n;
+        for (unsigned i = 0; i < n; i++) trace("# override: %s (%u bytes)", list[i].name, list[i].size);
+    } else {
+        free(list);
+        if (n) trace("# override: cannot write %s", cache_path);
+    }
 }
 
 /* -- cache ---------------------------------------------------------------------------------- */
@@ -248,7 +374,9 @@ static void factory(Cpu *c) {
     unsigned n = 0;
     for (; n + 1 < sizeof text && rd8(name + n); n++) text[n] = (char)rd8(name + n);
     text[n] = 0;
-    const Entry *e = lookup(text);
+    const Entry *e = lookup_override(text);
+    uint32_t path_guest = ov_path_guest;
+    if (!e) { e = lookup(text); path_guest = cache_path_guest; }
     if (n > 4 && !strcmp(text + n - 4, ".pat"))
         trace("# resource %s (%s), thread %08x", text, e ? "th123e" : "dat", rd32(c->fs_base + 0x24));
     if (!e) {
@@ -279,7 +407,7 @@ static void factory(Cpu *c) {
         return;
     }
     /* CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, NORMAL, NULL) */
-    uint32_t open_args[7] = {cache_path_guest, 0x80000000u, 1, 0, 3, 0x80, 0};
+    uint32_t open_args[7] = {path_guest, 0x80000000u, 1, 0, 3, 0x80, 0};
     uint32_t handle = call_import(c, IAT_CREATE_FILE_A, 7, open_args);
     if (handle == 0xffffffffu) { factory_original(c); return; }
     uint32_t seek_args[4] = {handle, e->offset, 0, 0};
@@ -295,12 +423,26 @@ void th123e_init(void) {
     snprintf(zip_path, sizeof zip_path, "%s/th123e.dat", host_data_dir);
     snprintf(cache_path, sizeof cache_path, "%s/th123e.cache", host_data_dir);
     size_t zip_size = 0;
+    factory_original = guest_lifted(0x0041c080u);
+    build_overrides();
+    if (ov_count && factory_original) {
+        static const char ov_name[] = "override.cache";
+        ov_path_guest = heap_alloc(sizeof ov_name, 0);
+        memcpy(G(ov_path_guest), ov_name, sizeof ov_name);
+        guest_intercept(0x0041c080u, factory);
+    }
     uint8_t *zip = read_file(zip_path, &zip_size);
     if (!zip) { trace("# th123e: no %s, game stays in Japanese", zip_path); return; }
     if (!load_cache(cache_path, (uint32_t)zip_size)) build_cache(zip_path, cache_path, zip, zip_size);
     else trace("# th123e: cache %s: %u resources", cache_path, entry_count);
+    char off_path[1100];
+    snprintf(off_path, sizeof off_path, "%s/th123e-fonts-off.txt", host_data_dir);
+    FILE *off = fopen(off_path, "rb");
+    fonts_off = off != NULL;
+    if (off) fclose(off);
+    if (!fonts_off) extract_fonts(zip, zip_size);
+    else trace("# th123e: patch fonts off (th123e-fonts-off.txt), GDI text stays in Noto");
     free(zip);
-    factory_original = guest_lifted(0x0041c080u);
     if (!entry_count || !factory_original) return;
     static const char guest_name[] = "th123e.cache";
     cache_path_guest = heap_alloc(sizeof guest_name, 0);

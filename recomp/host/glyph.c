@@ -5,6 +5,7 @@
 #include FT_OUTLINE_H
 #include <math.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -12,7 +13,7 @@
 enum { CACHE_LIMIT=8*1024*1024, ENTRY_LIMIT=4096 };
 typedef struct Entry {
     struct Entry *next;
-    int height, weight;
+    int height, weight, face;
     uint16_t code;
     GlyphMetrics gm;
     uint32_t bytes;
@@ -20,6 +21,12 @@ typedef struct Entry {
 } Entry;
 static FT_Library library;
 static FT_Face face;
+/* v32: extra faces from memory (the English patch's TTF fonts); index 1.. here, 0 is the
+   main face. Their data must stay alive: FreeType reads it on every glyph. */
+enum { MAX_EXTRA = 4 };
+static FT_Face extra[MAX_EXTRA];
+static char extra_name[MAX_EXTRA][64];
+static unsigned extra_count;
 static Entry *cache;
 static uint32_t cache_bytes, cache_count;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
@@ -44,7 +51,30 @@ int glyph_init(const char *font_path) {
     library=new_library;face=new_face;
     pthread_mutex_unlock(&lock);return 0;
 }
-static Entry *raster(int height,int weight,uint16_t code) {
+int glyph_add_memory_face(const char *family,const uint8_t *data,uint32_t size) {
+    pthread_mutex_lock(&lock);
+    int id=-1;
+    if (library && extra_count<MAX_EXTRA) {
+        FT_Face f=NULL;
+        if (!FT_New_Memory_Face(library,data,(FT_Long)size,0,&f)) {
+            if (FT_Select_Charmap(f,FT_ENCODING_UNICODE)) FT_Select_Charmap(f,FT_ENCODING_APPLE_ROMAN);
+            extra[extra_count]=f;
+            snprintf(extra_name[extra_count],sizeof extra_name[0],"%s",family ? family : f->family_name);
+            id=(int)++extra_count;
+        }
+    }
+    pthread_mutex_unlock(&lock);return id;
+}
+int glyph_find_face(const char *family) {
+    if (!family) return 0;
+    pthread_mutex_lock(&lock);
+    int id=0;
+    for (unsigned i=0;i<extra_count && !id;++i)
+        if (!strcmp(extra_name[i],family) || !strcmp(extra[i]->family_name,family)) id=(int)i+1;
+    pthread_mutex_unlock(&lock);return id;
+}
+static Entry *raster(int height,int weight,uint16_t code,int face_id) {
+    FT_Face face=face_id>0 && face_id<=(int)extra_count ? extra[face_id-1] : face;
     if (height < -4096 || height > 4096 || (code>=0xd800 && code<=0xdfff)) return NULL;
     int h=height ? height:16;
     FT_Size_RequestRec request={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,
@@ -52,7 +82,7 @@ static Entry *raster(int height,int weight,uint16_t code) {
     if (FT_Request_Size(face,&request)
         || FT_Load_Char(face,code,FT_LOAD_NO_BITMAP|FT_LOAD_TARGET_NORMAL)) return NULL;
     if (weight>=600) FT_GlyphSlot_Embolden(face->glyph);
-    else if ((h<0 ? -h : h)<=18 && face->glyph->format==FT_GLYPH_FORMAT_OUTLINE)
+    else if (!face_id && (h<0 ? -h : h)<=18 && face->glyph->format==FT_GLYPH_FORMAT_OUTLINE) /* Noto only */
         /* The game's small text (14 px) is drawn with MS Gothic, whose bitmaps are crisp; the
            thin Regular weight of Noto at that size spreads each stroke over two columns at
            half coverage and looked washed out once stretched to the Vita's screen. A light
@@ -70,7 +100,7 @@ static Entry *raster(int height,int weight,uint16_t code) {
     if (bytes && (bitmap->pixel_mode!=FT_PIXEL_MODE_GRAY || bitmap->num_grays!=256)) return NULL;
     Entry *entry=calloc(1,sizeof(Entry)+bytes);
     if (!entry) return NULL;
-    entry->height=height;entry->weight=weight;entry->code=code;entry->bytes=bytes;
+    entry->height=height;entry->weight=weight;entry->code=code;entry->bytes=bytes;entry->face=face_id;
     entry->gm=(GlyphMetrics){bitmap->width,bitmap->rows,slot->bitmap_left,slot->bitmap_top,
                             (int16_t)advance_x,(int16_t)advance_y};
     /* coverage 0..255 -> 4-bit gray 0..16 through a contrast curve (gamma 0.6, gain 1.2):
@@ -90,16 +120,20 @@ static Entry *raster(int height,int weight,uint16_t code) {
     return entry;
 }
 uint32_t glyph_gray4(int height,int weight,uint16_t code,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
+    return glyph_gray4_face(height,weight,code,0,gm,buf,size);
+}
+uint32_t glyph_gray4_face(int height,int weight,uint16_t code,int face_id,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
     if (!gm) return UINT32_MAX;
     pthread_mutex_lock(&lock);
     if (!face) { pthread_mutex_unlock(&lock);return UINT32_MAX; }
     Entry **link=&cache;
-    while (*link && !((*link)->height==height && (*link)->weight==weight && (*link)->code==code))
+    while (*link && !((*link)->height==height && (*link)->weight==weight && (*link)->code==code
+                      && (*link)->face==face_id))
         link=&(*link)->next;
     Entry *entry=*link;
     if (entry) { *link=entry->next; }
     else {
-        entry=raster(height,weight,code);
+        entry=raster(height,weight,code,face_id);
         if (!entry) { pthread_mutex_unlock(&lock);return UINT32_MAX; }
         /* LRU: el principio es el mas reciente. Incluye metadatos en el limite. */
         while (cache && (cache_bytes+sizeof(Entry)+entry->bytes>CACHE_LIMIT || cache_count>=ENTRY_LIMIT)) {

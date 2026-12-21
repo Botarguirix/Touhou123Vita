@@ -146,6 +146,7 @@ void game_checks_init(void); /* game_checks.c */
 void vorbis_init(void);      /* vorbis.c: native vorbisfile */
 void vorbis_stats(uint64_t *us, uint64_t *bytes);
 void th123e_init(void);      /* th123e.c: English patch resources */
+int th123e_font_face(const char *gdi_face); /* th123e.c: glyph.c face for a GDI face name (0: Noto) */
 void audio_out_start(void); /* audio_out_sdl.c (PC) / vita/audio_out_vita.c: plays audio_mix */
 #ifndef __vita__
 void profile_start(void); void profile_register_thread(uint32_t guest_id); void profile_write(void); /* profile_pc.c */
