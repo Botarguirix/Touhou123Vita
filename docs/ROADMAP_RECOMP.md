@@ -35,13 +35,13 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 | **20 personajes** (9 propios, incluido Namazu, + roster de 10.5) | `th105a/b.dat` en la tarjeta; memoria de texturas por personaje | Combate Reimu vs. otros probado; **barrido de los 20 pendiente** |
 | **Escenarios** (muchos con fondos 640×640+) | Fondos a media resolución ya hecho | Pendiente barrido |
 | **Clima** (el de 10.5 más tipos nuevos) y **efectos D3DX** | Los 3 efectos reescritos; vértices XYZW de efectos corregidos el 28 oct | Pendiente verificar Utsuho y clima |
-| **Mazo de 20 cartas / Spell Cards** | Editor de mazos (ratón en PC) | **Pendiente: mapear a botones/táctil** |
-| **Story** (con diálogos y finales) | Texto japonés/inglés (FreeType + Noto); guardado | **Final alcanzado con el primer personaje**; faltan los demás |
-| **Arcade** | Igual que Story | **Crash total a media partida** (antes de las mejoras de rendimiento); hay que reproducirlo con el build actual |
+| **Mazo de 20 cartas / Spell Cards** | Editor de mazos (ratón en PC) | **Verificado por el usuario (dic 2026):** se editan y se guardan con los botones |
+| **Story** (con diálogos y finales) | Texto japonés/inglés (FreeType + Noto); guardado | **Verificado por el usuario (dic 2026):** recorridos completos sin problemas |
+| **Arcade** | Igual que Story | **Verificado por el usuario (dic 2026):** recorridos completos sin cuelgues. El único fallo (la capa de un personaje) se resolvió quitando esa textura |
 | **VS CPU** | — | **Funciona** |
 | **VS Player (2P local)** | Dos mandos. Una Vita tiene uno solo | **Inviable en una Vita sola → ADHOC (sección 4)** |
 | **Practice** | — | **Verificado completo** |
-| **Replay** (grabar y ver) | `FindFirstFile` (hecho), x87 determinista | **Verificado**; falta confirmar que sigue grabando replays nuevos y cómo acceder a más de los visibles; falta prueba de determinismo con replays de PC |
+| **Replay** (grabar y ver) | `FindFirstFile` (hecho), x87 determinista | **Verificado**; el usuario confirma que se graban y se guardan bien (dic 2026). Falta la prueba de determinismo con replays de PC |
 | **Network** (cliente/servidor/espectador por UDP) | WS2_32 sobre SceNet | **Pendiente (sección 4)** |
 | **Perfiles, mazos, score, config** | Guardado en `ux0:data/touhou123vita/` | Rutas mapeadas; **escritura entre sesiones sin verificar** |
 | **Music Room, Result** | — | **Verificados completos** |
@@ -86,6 +86,8 @@ Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **E
 **Salida:** trace de 10 min en pelea con ≥ 95 % de frames dentro de 16,7 ms, sin crashes de GPU ni de memoria.
 
 ### P2 — Cobertura de modos (v1 offline)
+
+**Estado (dic 2026), según las pruebas del usuario en la Vita:** Arcade y Story se completan sin problemas; los mazos se editan y se guardan; los replays se graban y se guardan. El único fallo visto (la capa de un personaje) se resolvió quitando esa textura. Quedan: el barrido sistemático de los 20 personajes y de todos los escenarios, y los replays de PC (determinismo x87).
 
 Matriz de pruebas por modo, personaje y escenario, ejecutada en Vita3K y repartida entre las 5 Vitas.
 
