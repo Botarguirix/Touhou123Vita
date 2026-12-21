@@ -116,6 +116,41 @@ static void init_display(void) {
     }
 }
 
+/* v32: the boot screen shows a picture (app0:assets/splash.png, or the LiveArea's pic0)
+   instead of the boot log; bootlog.txt in the data folder, or a failed start, brings the
+   text back. */
+#include <png.h>
+static uint32_t *splash;
+static int show_log = -1;
+static uint32_t *load_png_960(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+    png_infop info = png ? png_create_info_struct(png) : NULL;
+    uint32_t *out = NULL;
+    png_bytep *rows = NULL;
+    if (!png || !info || setjmp(png_jmpbuf(png))) goto done;
+    png_init_io(png, f);
+    png_read_info(png, info);
+    png_set_expand(png);
+    png_set_strip_16(png);
+    png_set_gray_to_rgb(png);
+    png_set_filler(png, 0xFF, PNG_FILLER_AFTER); /* RGBA in memory = A8B8G8R8 little-endian */
+    png_read_update_info(png, info);
+    uint32_t w = png_get_image_width(png, info), h = png_get_image_height(png, info);
+    if (w != W || h != H) goto done;
+    out = malloc((size_t)W * H * 4);
+    rows = malloc(sizeof *rows * H);
+    if (!out || !rows) { free(out); out = NULL; goto done; }
+    for (unsigned y = 0; y < H; y++) rows[y] = (png_bytep)(out + (size_t)y * W);
+    png_read_image(png, rows);
+done:
+    free(rows);
+    png_destroy_read_struct(png ? &png : NULL, info ? &info : NULL, NULL);
+    fclose(f);
+    return out;
+}
+
 static void draw_text(int x, int y, const char *s, uint32_t color) {
     for (; *s && x + CELL_W <= W; s++, x += ADVANCE) {
         unsigned ch = (unsigned char)*s;
@@ -138,6 +173,20 @@ static void redraw(void) {
     init_display();
     if (!frame)
         return;
+    if (show_log < 0) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s/bootlog.txt", host_data_dir);
+        FILE *f = fopen(path, "rb");
+        show_log = f != NULL;
+        if (f) fclose(f);
+        if (!show_log && !(splash = load_png_960("app0:assets/splash.png")))
+            splash = load_png_960("app0:sce_sys/pic0.png");
+        if (!splash) show_log = 1;
+    }
+    if (!show_log) {
+        memcpy(frame, splash, (size_t)W * H * 4);
+        return;
+    }
     memset(frame, 0, W * H * 4);
     draw_text(8, 4, "Touhou 12.3 recompiled - H1 boot test (recomp/vita)", 0xFF60D0FFu);
     unsigned first = line_count > LINES - 2 ? line_count - (LINES - 2) : 0;
@@ -179,6 +228,7 @@ static void write_bmp(const char *path) {
 }
 
 void platform_finish(const char *summary) {
+    show_log = 1; /* the reason must be readable */
     platform_log(summary);
     redraw();
     char path[1100];
