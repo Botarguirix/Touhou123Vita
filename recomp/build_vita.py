@@ -137,6 +137,10 @@ def main() -> None:
             q.save(png)
         if (sce_sys / "pic0.png").exists():
             extra = ["-a", f"{sce_sys / 'pic0.png'}=sce_sys/pic0.png"]
+        # full-colour boot picture (the sce_sys PNGs are 8-bit indexed); user art, not in git
+        splash = art.parent / "splash.png"
+        if splash.exists():
+            extra += ["-a", f"{splash}=assets/splash.png"]
     font = ROOT / "assets/font.rgba"
     if not font.exists():
         run([sys.executable, ROOT / "tools/font.py", ROOT / "assets"])
