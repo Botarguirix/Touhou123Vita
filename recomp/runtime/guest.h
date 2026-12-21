@@ -117,6 +117,13 @@ typedef struct { uint32_t address; GuestFn fn; } GuestEntry;
 
 void guest_register(const GuestEntry *table, unsigned count); /* lifted functions */
 void guest_intercept(uint32_t address, GuestFn fn);           /* host replacements */
+/* English patch, phase 3 (recomp/lift/lifter.py th123e_alternative, recomp/host/th123e.c):
+   where th123e.dll patches the code, the generated C runs the patched version while
+   t123e_on is set; t123e_dll is the guest address of the copy of the DLL image, and
+   t123e_rt holds the immediates its font hooks change while they draw. */
+extern int t123e_on;
+extern uint32_t t123e_dll;
+extern uint32_t t123e_rt[4];
 void guest_call(Cpu *c, uint32_t target);  /* return address already pushed */
 void guest_call_import(Cpu *c, uint32_t iat_slot);
 /* Host -> guest call (callbacks such as window procedures and thread entries):

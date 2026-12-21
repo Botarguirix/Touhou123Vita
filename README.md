@@ -1,8 +1,8 @@
-# Touhou123Vita — alpha 0.1.1
+# Touhou123Vita — beta 0.3.0
 **ULTRA IA VIBECODED!**
 **Touhou 12.3: Hisoutensoku for PS Vita / para PS Vita** · Static recompilation / Recompilación estática (x86 → C → ARM).
 
-[Español](#español) · [English](#english) · [Download VPK / Descargar VPK](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.1.1-alpha)
+[Español](#español) · [English](#english) · [Download VPK / Descargar VPK](https://github.com/Botarguirix/Touhou123Vita/releases/latest)
 
 ![PS Vita control map / Mapa de controles de PS Vita](docs/img/psvita-controls.png)
 
@@ -19,7 +19,7 @@ Proyecto de fans no afiliado a **Team Shanghai Alice, Twilight Frontier ni Sony*
 | Requisito | Detalle |
 |---|---|
 | Consola | PS Vita preparada para ejecutar homebrew (HENkaku/Ensō según tu instalación) y VitaShell para instalar el VPK y copiar archivos. |
-| Port | [Touhou123Vita alpha 0.1.1](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.1.1-alpha). No necesitas VitaSDK ni compilar para instalar este VPK. |
+| Port | [Touhou123Vita beta 0.3.0](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.0-beta). No necesitas VitaSDK ni compilar para instalar este VPK. |
 | Juego | **Touhou 12.3: Hisoutensoku, versión japonesa original 1.10a**, de tu copia legal. La versión 1.01 y los ejecutables modificados no son la entrada compatible. |
 | Archivos obligatorios | `th123.exe`, `th123a.dat`, `th123b.dat` y `th123c.dat` de esa instalación. **También necesitas el EXE en la Vita**, aunque instales el VPK. |
 | Compilador de shaders | Tu módulo `libshacccg.suprx` instalado en **`ur0:data/libshacccg.suprx`**. vitaGL lo necesita; no se distribuye aquí. |
@@ -41,7 +41,7 @@ Debe coincidir con el hash anterior (mayúsculas/minúsculas no importan). Conse
 
 ### Instalación paso a paso
 
-1. Descarga `Touhou123Vita-alpha-0.1.1.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
+1. Descarga `Touhou123Vita-beta-0.3.0.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
 2. En VitaShell, crea **`ux0:data/touhou123vita/`** y copia directamente dentro los cuatro archivos obligatorios de tu instalación legal. No los dejes dentro de otra subcarpeta ni dentro de un ZIP.
 3. Comprueba que tu módulo de shaders está en **`ur0:data/libshacccg.suprx`** (es `ur0:`, no `ux0:`).
 4. Abre **Touhou12.3Vita Hisoutensoku** desde LiveArea. La carga inicial puede tardar; esta alpha no garantiza cargas rápidas ni rendimiento constante.
@@ -59,13 +59,14 @@ ux0:data/touhou123vita/
 ├── th105b.dat         # opcional: de tu copia legal de Touhou 10.5
 ├── configex123.ini    # vinculación / linking: [th105path], path=./
 └── th123e.dat         # opcional: recursos de tu parche inglés v1.1a
+└── th123e.dll         # opcional: del mismo parche; maquetación, fuentes por contexto y textos del EXE
 
 ur0:data/libshacccg.suprx
 ```
 
 **Touhou 10.5 (Scarlet Weather Rhapsody):** si tienes una copia legal y necesitas sus recursos heredados, copia también `th105a.dat` y `th105b.dat` a la misma carpeta. No vienen incluidos; no se garantiza aquí el roster completo sin esos datos.
 
-**Inglés opcional:** el port reconoce `th123e.dat` del parche inglés **v1.1a** del usuario. No ejecutes el instalador/launcher de Windows en Vita. La traducción es parcial, no una garantía de todos los textos en inglés. El primer arranque genera `th123e.cache` y puede tardar más; si sustituyes el parche, elimina solo esa caché para regenerarla.
+**Inglés opcional:** el port reconoce `th123e.dat` del parche inglés **v1.1a** del usuario. No ejecutes el instalador/launcher de Windows en Vita. Con `th123e.dll` del mismo paquete junto a él, el juego aplica también la maquetación del parche, sus cambios de fuente y las cadenas inglesas del EXE (sin ejecutar el DLL: se lee como datos; `th123e-layout-off.txt` lo desactiva). La traducción es parcial, no una garantía de todos los textos en inglés. El primer arranque genera `th123e.cache` y puede tardar más; si sustituyes el parche, elimina solo esa caché para regenerarla.
 
 ### Personajes de 12.3 + 10.5: vinculación (el «parche» del roster)
 
@@ -116,13 +117,23 @@ El repositorio no incluye ninguna imagen. El VPK de un release puede traer las s
 
 ### Estado y solución de problemas
 
-Es una **alpha experimental**, no un port terminado. Hay informes de título, menús y combates en hardware; persisten problemas de audio, rendimiento y estabilidad. Completar Story/Arcade no está verificado para este paquete. Netplay, dos jugadores locales, sticks y táctil no están soportados; Vita3K no es una plataforma de juego soportada para esta alpha.
+Es una **beta**, no un port terminado. Medido en una PS Vita real (FW 3.65): menús y combates a 60 FPS (99 % de los fotogramas en 10 minutos de pelea), carga de un combate en unos 24 s. Práctica, VS CPU y Replay funcionan; Story arranca y muestra sus diálogos; completar Story/Arcade no está verificado. Netplay (ad hoc) está implementado pero sin probar entre dos Vitas; dos jugadores locales, sticks y táctil no están soportados. Vita3K no es una plataforma de juego soportada.
+
+**Archivos opcionales** en `ux0:data/touhou123vita/` (vacíos; basta con que existan):
+
+| Archivo | Efecto |
+|---|---|
+| `th123e-fonts-off.txt` | Con el parche inglés, texto con Noto en lugar de sus fuentes |
+| `th123e-layout-off.txt` | Con el parche inglés, sin su maquetación ni sus textos del EXE |
+| `bootlog.txt` | Registro de texto en el arranque en lugar de la imagen |
+| `prof.txt` | Diagnóstico de rendimiento en `recomp-trace.log` |
+| `vsync-off.txt` | Sin sincronía vertical |
+| `nodxt.txt`, `tex32.txt`, `tex5551off.txt` | Desactivan la compresión DXT5, las texturas de 16 bits y las A1R5G5B5 de 16 bits |
+| `dat-reader-off.txt` | Lector de DAT traducido en lugar del nativo |
 
 - **No arranca / error al cargar el juego:** revisa los cuatro archivos obligatorios, su carpeta y el hash del EXE; comprueba también el módulo de shaders.
 - **Acciones distintas a la tabla:** revisa las asignaciones de teclado de tu perfil del juego.
 - **Para informar de un fallo:** mantén START+SELECT durante 2 s. Revisa `recomp-trace.log` y `recomp-result.txt` en la carpeta de datos antes de compartirlos; no adjuntes EXE/DAT ni cachés de recursos.
-
-El VPK 0.1.1 se publicó a partir del paquete local existente: pasó las comprobaciones de estructura/CRC, sin nueva prueba en consola ni recompilación independiente. Su versión interna sigue siendo `00.01`; el número de la release es `v0.1.1-alpha`.
 
 ## English
 
@@ -137,7 +148,7 @@ This fan project is not affiliated with **Team Shanghai Alice, Twilight Frontier
 | Requirement | Details |
 |---|---|
 | Console | A homebrew-enabled PS Vita (HENkaku/Ensō as appropriate for your setup), with VitaShell to install the VPK and transfer files. |
-| Port | [Touhou123Vita alpha 0.1.1](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.1.1-alpha). Installing this VPK does not require VitaSDK or compiling the port. |
+| Port | [Touhou123Vita beta 0.3.0](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.0-beta). Installing this VPK does not require VitaSDK or compiling the port. |
 | Game | Your lawful copy of **Touhou 12.3: Hisoutensoku, original Japanese version 1.10a**. Version 1.01 and modified executables are not compatible inputs. |
 | Required files | `th123.exe`, `th123a.dat`, `th123b.dat` and `th123c.dat` from that installation. **The EXE must also be copied to the Vita**, even when using the prebuilt VPK. |
 | Shader compiler | Your own `libshacccg.suprx` at **`ur0:data/libshacccg.suprx`**, required by vitaGL; not supplied here. |
@@ -159,7 +170,7 @@ Keep the original 1.10a executable; do not replace it with an English patch laun
 
 ### Installation
 
-1. Download `Touhou123Vita-alpha-0.1.1.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
+1. Download `Touhou123Vita-beta-0.3.0.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
 2. Create **`ux0:data/touhou123vita/`** and copy the four required files from your lawful game installation directly into it. Do not put them in an extra subfolder or ZIP archive.
 3. Verify your shader compiler is at **`ur0:data/libshacccg.suprx`** (`ur0:`, not `ux0:`).
 4. Launch **Touhou12.3Vita Hisoutensoku** from LiveArea. Initial loading may take a while; this alpha does not guarantee fast loading or consistent performance.
@@ -175,13 +186,14 @@ ux0:data/touhou123vita/
 ├── th105b.dat         # optional: from your lawful Touhou 10.5 copy
 ├── configex123.ini    # vinculación / linking: [th105path], path=./
 └── th123e.dat         # optional: from your English patch v1.1a
+└── th123e.dll         # optional: same patch; layout, per-context fonts and EXE strings
 
 ur0:data/libshacccg.suprx
 ```
 
 **Touhou 10.5 (Scarlet Weather Rhapsody):** if you own a lawful copy and need its inherited resources, also copy `th105a.dat` and `th105b.dat` into the same data directory. They are not supplied; the full roster without those files is not guaranteed here.
 
-**Optional English resources:** the port recognizes the user's `th123e.dat` from English patch **v1.1a**. Do not run the Windows patch installer/launcher on Vita. Translation support is partial; not every screen or string is guaranteed to be in English. First launch generates `th123e.cache` and may take longer. When replacing the patch, delete only that cache to rebuild it.
+**Optional English resources:** the port recognizes the user's `th123e.dat` from English patch **v1.1a**. Do not run the Windows patch installer/launcher on Vita. With `th123e.dll` from the same package next to it, the game also applies the patch's layout, font switches and English EXE strings (the DLL is read as data, never run; `th123e-layout-off.txt` turns it off). Translation support is partial; not every screen or string is guaranteed to be in English. First launch generates `th123e.cache` and may take longer. When replacing the patch, delete only that cache to rebuild it.
 
 ### Characters from 12.3 + 10.5: linking the roster
 
@@ -232,13 +244,23 @@ The repository ships no images. A release VPK may carry its own in `app0:assets/
 
 ### Status and troubleshooting
 
-This is an **experimental alpha**, not a finished port. Hardware reports include title/menu navigation and fights; audio, performance and stability problems remain. Story/Arcade completion is unverified for this package. Netplay, local two-player mode, analog sticks and touch controls are unsupported; Vita3K is not a supported play platform for this alpha.
+This is a **beta**, not a finished port. Measured on a real PS Vita (FW 3.65): menus and fights at 60 FPS (99 % of the frames over 10 minutes of fighting), about 24 s to load a fight. Practice, VS CPU and Replay work; Story starts and shows its dialogue; finishing Story/Arcade is unverified. Netplay (ad hoc) is implemented but untested between two Vitas; local two-player mode, analog sticks and touch are unsupported. Vita3K is not a supported play platform.
+
+**Optional files** in `ux0:data/touhou123vita/` (empty; they only need to exist):
+
+| File | Effect |
+|---|---|
+| `th123e-fonts-off.txt` | With the English patch, Noto text instead of its fonts |
+| `th123e-layout-off.txt` | With the English patch, without its layout and EXE strings |
+| `bootlog.txt` | Text log at startup instead of the picture |
+| `prof.txt` | Performance diagnostics in `recomp-trace.log` |
+| `vsync-off.txt` | No vertical sync |
+| `nodxt.txt`, `tex32.txt`, `tex5551off.txt` | Turn off DXT5 compression, 16-bit textures and 16-bit A1R5G5B5 textures |
+| `dat-reader-off.txt` | Translated DAT reader instead of the native one |
 
 - **Startup/game loading errors:** check all four required files, their directory, the EXE hash and the shader compiler module.
 - **Unexpected controls:** check your in-game profile's keyboard bindings.
 - **Bug reports:** hold START+SELECT for 2 seconds. Inspect `recomp-trace.log` and `recomp-result.txt` in the data directory before sharing; do not attach EXE/DAT files or resource caches.
-
-The 0.1.1 VPK is the existing local package, validated for structure/CRC without a new console test or independent rebuild. Its internal app version remains `00.01`; the release version is `v0.1.1-alpha`.
 
 ## Desarrollo / Development
 

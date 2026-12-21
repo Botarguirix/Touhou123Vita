@@ -204,7 +204,108 @@ int th123e_font_face(const char *gdi_face) {
         }
         mono = glyph_find_face("MonoSpatialModSWR");
     }
-    return !strncmp(gdi_face, "\x82\x6c\x82\x72", 4) ? mono : 0;
+    if (!strncmp(gdi_face, "\x82\x6c\x82\x72", 4)) return mono;
+    /* phase 3: the faces the patch's font hooks put in by name */
+    if (!strcmp(gdi_face, "Bitstream Vera Sans Mono")) return glyph_find_face("VeraMono");
+    return glyph_find_face(gdi_face);
+}
+
+/* -- phase 3 (v33): th123e.dll's code patches ------------------------------------------------ */
+/* Where the DLL patches the game's code, the generated C has both versions and runs the
+   patched one while t123e_on is set (recomp/lift/lifter.py, tools/th123e_lift_table.py).
+   The patched code points into the DLL (English strings, font names, two doubles) and
+   calls its font hooks; the DLL's image is copied into guest memory (t123e_dll) and the
+   hooks are implemented here at their DLL addresses. Needs the user's th123e.dll next to
+   th123e.dat; th123e-layout-off.txt keeps the original code. */
+enum { DLL_BASE = 0x65780000u, DLL_SIZE_FILE = 243200 };
+#define DLLP(va) (t123e_dll + ((uint32_t)(va) - DLL_BASE))
+enum { RT_FACE_43D7AB, RT_FACE_438532, RT_SIZE_4385DA, RT_SPACE_4385FE };
+static const uint32_t MONO = 0x657aa01cu, WINTER = 0x657ab41cu, VERA = 0x657ab81cu;
+
+static void guest_strcpy(uint32_t dst, uint32_t src) {
+    uint32_t i = 0;
+    do wr8(dst + i, rd8(src + i)); while (rd8(src + i++) && i < 64);
+}
+static void call_original(Cpu *c, uint32_t va) { /* on the hooked caller's own stack */
+    GuestFn fn = guest_lifted(va);
+    if (fn) fn(c);
+    else guest_fault(c, va, "th123e hook: original not lifted");
+}
+static void size_and_face(uint32_t face, uint32_t size, uint32_t spacing) {
+    t123e_rt[RT_FACE_438532] = DLLP(face);
+    t123e_rt[RT_SIZE_4385DA] = size;
+    t123e_rt[RT_SPACE_4385FE] = spacing;
+}
+static void hook_43d760(Cpu *c) { /* 0x65781EC4, through the pointer at 0x859564 */
+    t123e_rt[RT_FACE_43D7AB] = DLLP(WINTER);
+    call_original(c, 0x0043d760u);
+    t123e_rt[RT_FACE_43D7AB] = DLLP(MONO);
+}
+static void hook_437cb0(Cpu *c) { /* 0x65781F22: only when the second argument's low byte is set */
+    int on = rd32(c->esp.d + 8) & 0xFF;
+    if (on) size_and_face(WINTER, 0xF, 1);
+    call_original(c, 0x00437cb0u);
+    if (on) size_and_face(MONO, 0x10, 0);
+}
+static void hook_438450(Cpu *c) { size_and_face(VERA, 0xF, 1); call_original(c, 0x00438450u); size_and_face(MONO, 0x10, 0); }
+static void hook_438500(Cpu *c) { size_and_face(VERA, 0xF, 1); call_original(c, 0x00438500u); size_and_face(MONO, 0x10, 0); }
+static void hook_443ef0(Cpu *c) { /* 0x6578221A: the face name buffer at 0x89A504 */
+    guest_strcpy(0x0089a504u, DLLP(VERA));
+    call_original(c, 0x00443ef0u);
+    guest_strcpy(0x0089a504u, DLLP(MONO));
+}
+static void hook_4050a0(Cpu *c) { /* 0x65782272: the text block (third argument) has its own face and size */
+    uint32_t block = rd32(c->esp.d + 12);
+    guest_strcpy(block + 0xC, DLLP(VERA));
+    wr32(block + 0x114, 0x10);
+    call_original(c, 0x004050a0u);
+    guest_strcpy(block + 0xC, DLLP(MONO));
+    wr32(block + 0x114, 0x10);
+}
+
+static int load_patch_code(void) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/th123e-layout-off.txt", host_data_dir);
+    FILE *off = fopen(path, "rb");
+    if (off) { fclose(off); trace("# th123e: code patches off (th123e-layout-off.txt)"); return 0; }
+    snprintf(path, sizeof path, "%s/th123e.dll", host_data_dir);
+    size_t size = 0;
+    uint8_t *file = read_file(path, &size);
+    if (!file) { trace("# th123e: no th123e.dll, layout and EXE strings stay as in the original"); return 0; }
+    int ok = 0;
+    uint32_t pe = size > 0x40 ? le32(file + 0x3C) : 0;
+    if (size == DLL_SIZE_FILE && pe + 0xF8 < size && le32(file + pe) == 0x4550u && le32(file + pe + 0x34) == DLL_BASE) {
+        uint32_t image_size = le32(file + pe + 0x50), headers = le32(file + pe + 0x54);
+        unsigned sections = le16(file + pe + 6), opt = le16(file + pe + 0x14);
+        uint32_t guest = heap_alloc(image_size, 0);
+        if (guest) {
+            memset(G(guest), 0, image_size);
+            memcpy(G(guest), file, headers < size ? headers : size);
+            ok = 1;
+            for (unsigned i = 0; i < sections; i++) {
+                const uint8_t *sh = file + pe + 0x18 + opt + i * 40;
+                uint32_t va = le32(sh + 12), raw = le32(sh + 16), at = le32(sh + 20);
+                if (va + raw > image_size || at + raw > size) { ok = 0; break; }
+                memcpy(G(guest + va), file + at, raw);
+            }
+            if (ok) t123e_dll = guest;
+        }
+    }
+    free(file);
+    if (!ok) { trace("# th123e: %s is not th123e.dll v1.1a, code patches off", path); return 0; }
+    t123e_rt[RT_FACE_43D7AB] = t123e_rt[RT_FACE_438532] = DLLP(MONO);
+    t123e_rt[RT_SIZE_4385DA] = 0x10;
+    t123e_rt[RT_SPACE_4385FE] = 0;
+    wr32(0x00859564u, 0x65781ec4u); /* the DLL's data patch: this pointer goes to its hook */
+    guest_intercept(0x65781ec4u, hook_43d760);
+    guest_intercept(0x65781f22u, hook_437cb0);
+    guest_intercept(0x65781fccu, hook_438450);
+    guest_intercept(0x65782062u, hook_438500);
+    guest_intercept(0x6578221au, hook_443ef0);
+    guest_intercept(0x65782272u, hook_4050a0);
+    t123e_on = 1;
+    trace("# th123e: code patches on (DLL image at guest %08x)", t123e_dll);
+    return 1;
 }
 
 /* -- override/ (v32) ------------------------------------------------------------------------- */
@@ -460,6 +561,7 @@ void th123e_init(void) {
     else trace("# th123e: patch fonts off (th123e-fonts-off.txt), GDI text stays in Noto");
     free(zip);
     if (!entry_count || !factory_original) return;
+    load_patch_code();
     static const char guest_name[] = "th123e.cache";
     cache_path_guest = heap_alloc(sizeof guest_name, 0);
     memcpy(G(cache_path_guest), guest_name, sizeof guest_name);
