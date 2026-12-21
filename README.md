@@ -112,7 +112,7 @@ Puedes sustituir cualquier imagen del juego por un PNG tuyo: ponlo en `ux0:data/
 - `data_scene_title_1_titlel.png` (pantalla de título)
 - `data_scene_title_2_title.png` (detrás del menú)
 
-Las imágenes son tuyas: el proyecto no incluye ninguna. Para volver a las originales, borra la carpeta.
+El repositorio no incluye ninguna imagen. El VPK de un release puede traer las suyas en `app0:assets/override/`; las de tu carpeta tienen prioridad. Para volver a las originales del VPK, borra tu carpeta.
 
 ### Estado y solución de problemas
 
@@ -228,7 +228,7 @@ Any game image can be replaced with a PNG of your own: put it in `ux0:data/touho
 - `data_scene_title_1_titlel.png` (title screen)
 - `data_scene_title_2_title.png` (behind the menu)
 
-The images are yours; the project ships none. Delete the folder to go back to the original ones.
+The repository ships no images. A release VPK may carry its own in `app0:assets/override/`; yours take priority. Delete your folder to go back to the VPK's.
 
 ### Status and troubleshooting
 
