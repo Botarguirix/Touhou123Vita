@@ -13,7 +13,7 @@ Hechos medidos (fuentes: historial de `origin/main` hasta `1ae065d`, y el trace 
 | Render en Vita (vitaGL) | **Hecho.** Presupuesto de GPU con LRU, texturas deflate en memoria, 1024×1024, fondos a media resolución | commits 24–28 oct |
 | Audio | **Hecho.** DirectSound → mezclador PCM → `sceAudioOut`, vorbis nativo | commit 26 oct |
 | Combate en Vita real | **Funciona**, con FPS por debajo de 60 | ver abajo |
-| Traducción inglesa (`th123e.dat`) | **Hecho** como caché (426 recursos) | commit e9ad62d |
+| Traducción inglesa (`th123e.dat`) | **Fase 1 hecha**: los 426 recursos, servidos desde una caché. Faltan las fuentes TTF, los cambios de fuente, la maquetación y las 80 cadenas del exe | commit e9ad62d; plan en [TH123E_ANALYSIS.md](TH123E_ANALYSIS.md) |
 | Roster 10.5 (`th105a/b.dat`) | Soportado por la ruta de `configex123.ini`; **sin verificar en Vita** | README |
 | Sockets (WS2_32) | **Stub**: todo falla con `WSAENETDOWN` | commit 862efaa |
 
