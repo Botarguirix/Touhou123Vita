@@ -213,20 +213,34 @@ int th123e_font_face(const char *gdi_face) {
    resource. They are the user's own files; override.cache is rebuilt from them at every
    start, in the same layout as th123e.cache. */
 #include <dirent.h>
+/* Two folders: <data>/override (the user's, first) and, on the Vita, app0:assets/override
+   (images packed into the VPK by build_vita.py); a name in the first hides the second. */
 static void build_overrides(void) {
-    char dir_path[1100], cache_path[1100];
-    snprintf(dir_path, sizeof dir_path, "%s/override", host_data_dir);
+    char dirs[2][1100], cache_path[1100];
+    snprintf(dirs[0], sizeof dirs[0], "%s/override", host_data_dir);
+#ifdef __vita__
+    snprintf(dirs[1], sizeof dirs[1], "app0:assets/override");
+#else
+    dirs[1][0] = 0;
+#endif
     snprintf(cache_path, sizeof cache_path, "%s/override.cache", host_data_dir);
-    DIR *d = opendir(dir_path);
-    if (!d) return;
     enum { MAX_OV = 64 };
     Entry *list = calloc(MAX_OV, sizeof *list);
     uint8_t **payload = calloc(MAX_OV, sizeof *payload);
     unsigned n = 0;
+    for (unsigned k = 0; k < 2 && list && payload; k++) {
+    DIR *d = dirs[k][0] ? opendir(dirs[k]) : NULL;
+    if (!d) continue;
+    const char *dir_path = dirs[k];
     struct dirent *de;
-    while (list && payload && n < MAX_OV && (de = readdir(d))) {
+    while (n < MAX_OV && (de = readdir(d))) {
         size_t len = strlen(de->d_name);
         if (len <= 4 || len >= sizeof list[0].name || strcmp(de->d_name + len - 4, ".png")) continue;
+        char key[96];
+        normalize(de->d_name, key, sizeof key);
+        int seen = 0;
+        for (unsigned i = 0; i < n && !seen; i++) seen = !strcmp(list[i].name, key);
+        if (seen) continue;
         char path[1400];
         snprintf(path, sizeof path, "%s/%s", dir_path, de->d_name);
         size_t size = 0, out_size = 0;
@@ -237,8 +251,10 @@ static void build_overrides(void) {
         normalize(de->d_name, list[n].name, sizeof list[n].name);
         list[n].size = (uint32_t)out_size;
         payload[n++] = out;
+        trace("# override: %s from %s", list[n - 1].name, dir_path);
     }
     closedir(d);
+    }
     uint32_t offset = (uint32_t)(sizeof CACHE_MAGIC + 8 + (size_t)n * sizeof *list);
     for (unsigned i = 0; i < n; i++) { /* the DAT cipher, keyed by where it sits in the cache */
         list[i].offset = offset;

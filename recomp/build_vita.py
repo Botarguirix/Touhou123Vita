@@ -141,6 +141,10 @@ def main() -> None:
         splash = art.parent / "splash.png"
         if splash.exists():
             extra += ["-a", f"{splash}=assets/splash.png"]
+        # replacement game images packed into the VPK (th123e.c reads app0:assets/override
+        # after the user's own <data>/override); user art, not in git
+        for png in sorted((art.parent / "override").glob("*.png")):
+            extra += ["-a", f"{png}=assets/override/{png.name}"]
     font = ROOT / "assets/font.rgba"
     if not font.exists():
         run([sys.executable, ROOT / "tools/font.py", ROOT / "assets"])
