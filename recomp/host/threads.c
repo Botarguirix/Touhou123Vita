@@ -334,6 +334,7 @@ static void *thread_main(void *arg) {
         trace("# thread %u (start %08x): %s", t->index, t->start, guest_fault_text);
         t->exit_code = 0xFA17;
     }
+    vprof_unregister(c);
     event_set(&t->done);
     pthread_mutex_lock(&table_lock);
     threads[t->index] = NULL; /* the slot (stack, TIB) can be reused */

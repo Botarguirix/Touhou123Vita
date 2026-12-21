@@ -68,7 +68,9 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 - `f_00820230` (`_ftol2` del CRT) se lleva el 5–7 % del hilo del juego en pelea: candidato a función nativa.
 - `preload.txt` (subir al hacer `UnlockRect`) **empeora**: los menús llenan la GPU (52 MiB) y en pelea se dibuja menos (533–590 de 600). Se queda apagado.
 - v30: A1R5G5B5/X1R5G5B5 se suben como RGBA5551 de 16 bits nativos (antes, RGBA8): mitad de memoria en la GPU para esas texturas. Se ve bien en la Vita; `tex5551off.txt` lo apaga. En esta pelea la memoria no llega al límite, así que no cambia los fotogramas.
-- **La carga de la pelea tarda 32–45 s**, y en ella todos los hilos del juego esperan. Los hilos de empaquetado (deflate + DXT5, nueva línea `# texture packing` del trace) trabajan 3,6–5,4 s de cada 10 s y la cola nunca se llena. Siguiente paso: medir a qué esperan los hilos del juego durante la carga.
+- **La carga de la pelea tardaba 32–45 s.** Los hilos de empaquetado (deflate + DXT5, línea `# texture packing`) trabajan 3,6–5,4 s de cada 10 s y la cola nunca se llena: no eran el límite.
+- v31: el perfilador no veía los hilos de carga, porque sus 12 huecos no se liberaban nunca; ahora se liberan al terminar el hilo. Con eso, el hilo de carga salía 57 % en `ReadFile` y 32 % en `0x41C1F0`, el `Read` del lector de DAT, que descifra byte a byte. Ese método es ahora nativo (`dat_reader.c`, vía su vtable; `dat-reader-off.txt` lo apaga). **Carga: 23–24 s** (dos ejecuciones).
+- Lo que queda de la carga es casi todo la tarjeta: ~100 MiB pedidos por carga a ~9 MiB/s (línea `# DAT reads`). Con bloques fijos de 256 KiB se leía de 2 a 4 veces más y tardaba 52 s; el bloque adaptativo (32 KiB, que dobla en las lecturas seguidas) queda igual que 32 KiB fijos.
 
 
 Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **El push a GitHub se hace al llegar a este hito**, no antes.

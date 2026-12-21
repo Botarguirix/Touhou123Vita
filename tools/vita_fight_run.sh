@@ -14,6 +14,8 @@ PASOS="../_VitaComun/herramientas/vita/vita_pasos.sh"
 DATA=ux0:data/touhou123vita
 st() { grep -o '"status":"[a-z_]*"' | head -1; }
 mkdir -p artifacts/vita-traces build/capturas
+names() { bash tools/va.sh fs list "$DATA/replay" | grep -o '"name":"[^"]*"' | sed 's/"name":"//; s/"$//'; }
+before=$(names)
 echo "lanzar: $(bash tools/va.sh app launch THSV12302 | st)"
 sleep 45
 bash "$PASOS" . CROSS w3 DOWN DOWN CROSS w15 CROSS w1 CROSS w1 CROSS w1 CROSS w2 cap:"${TAG}_stage" DOWN CROSS w100 cap:"${TAG}_fight0" >/dev/null
@@ -24,6 +26,13 @@ done
 bash "$PASOS" . cap:"${TAG}_end" >/dev/null
 echo "cerrar: $(bash tools/va.sh app close THSV12302 | st)"
 sleep 5
+# las entradas pueden aceptar "¿guardar replay?": lo nuevo de replay/ se aparta a pruebas/
+k=0
+while IFS= read -r n; do
+  [ -z "$n" ] && continue
+  grep -qxF -- "$n" <<<"$before" && continue
+  k=$((k + 1)); bash tools/va.sh fs move --yes "$DATA/replay/$n" "$DATA/pruebas/replay_${TAG}_$k" | st
+done <<<"$(names)"
 bash tools/va.sh fs move --yes "$DATA/recomp-trace.log" "$DATA/pruebas/log_${TAG}.log" | st
 bash tools/va.sh fs download "$DATA/pruebas/log_${TAG}.log" "$W/artifacts/vita-traces/${TAG}.log" | grep -o '"bytes":"[0-9]*"'
 echo "trace: artifacts/vita-traces/${TAG}.log; capturas: build/capturas/${TAG}_*.jpg"
