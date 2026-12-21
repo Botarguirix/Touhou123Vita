@@ -62,6 +62,15 @@ Fuentes del contenido: [Wikipedia](https://en.wikipedia.org/wiki/Touhou_Hisouten
 
 ### P1 — Llegar a 60 FPS estables (hito actual)
 
+**Medido el 21 dic 2026** (Vita .74, VS Com Reimu contra Sanae en Hakurei Shrine, `tools/vita_fight_run.sh`, resumen con `tools/trace_fight_summary.py`):
+
+- **En pelea se dibujan el 97–99 % de los pasos.** El hilo del juego espera el 35–52 % del tiempo, así que la CPU no es el límite medio. Los fotogramas perdidos son pasos largos de 20–60 ms, casi todos subidas de textura en el primer dibujo (`upload` de 30–46 ms dentro de `DrawPrimitiveUP`).
+- `f_00820230` (`_ftol2` del CRT) se lleva el 5–7 % del hilo del juego en pelea: candidato a función nativa.
+- `preload.txt` (subir al hacer `UnlockRect`) **empeora**: los menús llenan la GPU (52 MiB) y en pelea se dibuja menos (533–590 de 600). Se queda apagado.
+- v30: A1R5G5B5/X1R5G5B5 se suben como RGBA5551 de 16 bits nativos (antes, RGBA8): mitad de memoria en la GPU para esas texturas. Se ve bien en la Vita; `tex5551off.txt` lo apaga. En esta pelea la memoria no llega al límite, así que no cambia los fotogramas.
+- **La carga de la pelea tarda 32–45 s**, y en ella todos los hilos del juego esperan. Los hilos de empaquetado (deflate + DXT5, nueva línea `# texture packing` del trace) trabajan 3,6–5,4 s de cada 10 s y la cola nunca se llena. Siguiente paso: medir a qué esperan los hilos del juego durante la carga.
+
+
 Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **El push a GitHub se hace al llegar a este hito**, no antes.
 
 1. **Medir primero.** Compilar con los temporizadores de subida (ya añadidos), correr una pelea de 5 min y pasar el trace. Decide dónde está el costo real: inflate, conversión, `glTexSubImage2D` o hacer espacio.
