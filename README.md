@@ -226,6 +226,7 @@ The 0.1.1 VPK is the existing local package, validated for structure/CRC without
 
 La ruta vigente es la recompilación estática; las instrucciones de la antigua demo no aplican al VPK actual. / The current route is static recompilation; old demo instructions do not apply to the current VPK.
 
+- [Motor nativo en desarrollo (rama `nativo/f2`) / Native engine in progress](native/README.md): reimplementación a mano comprobada contra trazas de la recompilación; aún no es jugable completo. / Hand-written reimplementation checked against recompilation traces; not a full game yet.
 - [Pipeline de recompilación / Recompilation pipeline](recomp/README.md)
 - [Arquitectura y roadmap / Architecture and roadmap](docs/ROADMAP_RECOMP.md)
 - [Evidencia PC y Vita / PC and Vita evidence](docs/H2_PC_TITLE.md)

@@ -1,5 +1,7 @@
 # Roadmap: Touhou 12.3 Hisoutensoku en PS Vita por recompilación estática
 
+> **Nota (diciembre de 2026):** desde el 11 de noviembre el objetivo principal es el motor nativo ([ROADMAP_NATIVO.md](ROADMAP_NATIVO.md), [native/README.md](../native/README.md)). La recompilación sigue como versión jugable y como oráculo de trazas; este roadmap describe su estado.
+
 Reescrito el 4 de noviembre de 2026. Sustituye la versión del 21 de octubre. La estrategia no cambia (recompilación estática x86 → C → ARM, con el código original del juego); lo que cambia es el plan: qué está hecho, qué falta y cómo se prueba.
 
 ## 1. Dónde estamos hoy
