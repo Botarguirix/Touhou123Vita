@@ -168,9 +168,19 @@ static void mix_voice(Snap *s, float *acc, uint32_t frames) {
     s->pos = pos;
 }
 
+static void mix_chunk(int16_t *out, uint32_t frames, uint32_t out_rate);
+/* Any length, in pieces of MAX_FRAMES (the accumulator's size): it used to clip the
+   request to MAX_FRAMES and leave the rest of `out` unwritten. */
 void audio_mix(int16_t *out, uint32_t frames, uint32_t out_rate) {
     if (!out) return;
-    if (frames > MAX_FRAMES) frames = MAX_FRAMES;
+    while (frames) {
+        uint32_t n = frames > MAX_FRAMES ? MAX_FRAMES : frames;
+        mix_chunk(out, n, out_rate);
+        out += (size_t)n * 2;
+        frames -= n;
+    }
+}
+static void mix_chunk(int16_t *out, uint32_t frames, uint32_t out_rate) {
     static Snap snaps[MAX_MIX_VOICES];
     static float acc[MAX_FRAMES * 2];
     unsigned n = 0;

@@ -5,6 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Python modules (local/python-deps on the dev machine)
+        run: python3 -m pip install --user --break-system-packages pefile==2024.8.26 capstone==5.0.9 unicorn==2.1.4
       - name: Configure
         run: cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Debug
       - name: Build
