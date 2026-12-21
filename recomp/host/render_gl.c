@@ -484,7 +484,7 @@ static void up_report(uint64_t now) {
    not be found once memory was fragmented on the Vita, and the game then waited
    forever for that texture on its loading screen. */
 enum { BAND_BYTES = 256 * 1024 };
-static uint8_t band[BAND_BYTES], band_rgba[BAND_BYTES * 2];
+static uint8_t band[BAND_BYTES], band_rgba[BAND_BYTES * 2] __attribute__((aligned(16)));
 
 /* Large textures (both sides >= 640: backgrounds and scenery, not the 512x512 and
    smaller sprite sheets) go to the GPU at half resolution on the Vita, a quarter of
@@ -567,6 +567,36 @@ static void upload_band_16(void *ctx, const uint8_t *rows, uint32_t y, uint32_t 
     for (size_t i = 0, count = (size_t)n * t->width; i < count; i++, p += 4)
         *o++ = (uint16_t)(q4[p[2]] << 12 | q4[p[1]] << 8 | q4[p[0]] << 4 | (opaque ? 15 : q4[p[3]]));
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)y, (GLsizei)t->width, (GLsizei)n, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, band16);
+}
+
+/* v30: D3D A1R5G5B5 (A in bit 15) as GL RGBA5551 (A in bit 0): vitaGL keeps it as a
+   native U5U5U5U1_RGBA texture and copies the rows raw, so a 16-bit texture costs 2
+   bytes per pixel on the GPU instead of 4, with a one-bit rotation instead of the
+   expansion to RGBA8. X1R5G5B5 gets its alpha bit set. tex5551off.txt turns it off. */
+static int tex5551_enabled(void) {
+    static int state = -1;
+    if (state < 0) {
+#ifdef __vita__
+        FILE *f = fopen("ux0:data/touhou123vita/tex5551off.txt", "rb");
+        state = f == NULL;
+        if (f) fclose(f);
+#else
+        state = getenv("T123_TEX5551") != NULL;
+#endif
+        trace("# textures: A1R5G5B5 as RGBA5551 %s", state ? "on (tex5551off.txt turns it off)" : "off");
+    }
+    return state;
+}
+static void upload_band_5551(void *ctx, const uint8_t *rows, uint32_t y, uint32_t n) {
+    RenderTexture *t = ctx;
+    uint16_t *o = (uint16_t *)band_rgba; /* a band of 16-bit rows: BAND_BYTES / 2 pixels, band_rgba holds BAND_BYTES */
+    const uint16_t opaque = t->format == 24 ? 1 : 0;
+    const uint8_t *p = rows;
+    for (size_t i = 0, count = (size_t)n * t->width; i < count; i++, p += 2) {
+        uint16_t v = (uint16_t)(p[0] | p[1] << 8);
+        o[i] = (uint16_t)(v << 1 | v >> 15 | opaque);
+    }
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)y, (GLsizei)t->width, (GLsizei)n, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, band_rgba);
 }
 
 /* what the game really creates, to decide what else is worth compressing */
@@ -740,11 +770,13 @@ static void upload(RenderTexture *t) {
     uint32_t gw = half ? t->width / 2 : t->width, gh = half ? (t->height + 1) / 2 : t->height;
     /* v23: every 32-bit texture goes out as 16 bits (it was 256x256 and up) */
     int use16 = !half && (t->format == 21 || t->format == 22) && t->pitch == t->width * 4 && tex16_enabled();
-    GLenum gtype = use16 ? GL_UNSIGNED_SHORT_4_4_4_4 : GL_UNSIGNED_BYTE;
-    size_t out_bytes = (size_t)gw * gh * (use16 ? 2 : 4);
+    /* v30: A1R5G5B5/X1R5G5B5 stay 16-bit (RGBA5551) instead of widening to RGBA8 */
+    int use5551 = !half && (t->format == 25 || t->format == 24) && t->pitch == t->width * 2 && tex5551_enabled();
+    GLenum gtype = use16 ? GL_UNSIGNED_SHORT_4_4_4_4 : use5551 ? GL_UNSIGNED_SHORT_5_5_5_1 : GL_UNSIGNED_BYTE;
+    size_t out_bytes = (size_t)gw * gh * (use16 || use5551 ? 2 : 4);
     if (t->format < 64) {
         fmt_census[t->format].n++;
-        fmt_census[t->format].n16 += use16;
+        fmt_census[t->format].n16 += use16 || use5551;
         fmt_census[t->format].px += (uint64_t)t->width * t->height;
     }
     if (t->pitch > BAND_BYTES || (size_t)t->width * 4 > sizeof band_rgba) {
@@ -787,8 +819,9 @@ static void upload(RenderTexture *t) {
     size_t rows = BAND_BYTES / t->pitch, rgba_rows = sizeof band_rgba / ((size_t)t->width * 4);
     if (rgba_rows < rows) rows = rgba_rows;
     if (rows > 1) rows &= ~(size_t)1;
-    t->gpu16 = (uint8_t)use16;
-    render_texture_rows(t, band, rows * t->pitch, half ? upload_band_half : use16 ? upload_band_16 : upload_band, t);
+    t->gpu16 = (uint8_t)(use16 || use5551);
+    render_texture_rows(t, band, rows * t->pitch,
+                        half ? upload_band_half : use16 ? upload_band_16 : use5551 ? upload_band_5551 : upload_band, t);
     uint64_t t3 = platform_ticks_us();
     up_stats.n++; up_stats.total += t3 - t0; up_stats.room += t1 - t0; up_stats.alloc += t2 - t1; up_stats.fill += t3 - t2;
     up_report(t3);
