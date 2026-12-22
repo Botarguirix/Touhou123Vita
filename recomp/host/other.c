@@ -256,6 +256,9 @@ static int glyphs_ready(void) {
     return state > 0;
 }
 
+int host_glyphs_ready(void) { return glyphs_ready(); } /* mods_menu.c */
+int mods_font_face(void);                              /* mods_menu.c: 0 = original */
+
 API(CreateFontA) {
     int height = (int)ARG(c, 0), weight = (int)ARG(c, 4);
     trace("CreateFontA(height=%d, weight=%d, charset=%u, face=%s)", height, weight,
@@ -359,8 +362,15 @@ API(GetGlyphOutlineA) {
     /* the patch's hook converts with MultiByteToWideChar and draws its own font: single
        bytes as Latin-1 there; double-byte (Japanese) text, or a glyph that font lacks,
        stays with Noto */
-    int blank = 0;
-    if (face > 0 && ch <= 0xFF) {
+    int blank = 0, mods = mods_font_face();
+    if (mods > 0 && (face > 0 ? ch <= 0xFF : ch < 0x80)) {
+        /* v36: the MODS menu's font, fitted to the original one (Japanese stays in Noto) */
+        uint16_t code = ch == 0x20 && face > 0 ? 'l' : (uint16_t)ch;
+        blank = ch == 0x20;
+        r = glyph_gray4_fit(height, weight, code, mods, face, &m, out, out ? size : 0);
+        if (r != 0xFFFFFFFFu && (!m.black_box_x || !m.black_box_y)) blank = 1;
+        if (blank && out && r != 0xFFFFFFFFu) memset(out, 0, r);
+    } else if (face > 0 && ch <= 0xFF) {
         /* v35, as the patch's hook (0x657822FA): a space takes the box of 'l' (and is blank),
            a character the font lacks the box of 'A' (blank too) */
         uint16_t code = ch == 0x20 ? 'l' : (uint16_t)ch;

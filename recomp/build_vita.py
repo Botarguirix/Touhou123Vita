@@ -155,6 +155,14 @@ def main() -> None:
     if noto.exists():
         glyph_font = ["-a", f"{noto}=assets/{noto.name}",
                       "-a", f"{ROOT / 'local/fonts/NotoCJK-OFL.txt'}=assets/NotoCJK-OFL.txt"]
+    # v36: the MODS menu's 15 OFL fonts (third_party/fuentes) with their licences
+    fonts_dir = ROOT / "third_party/fuentes"
+    mods_fonts = []
+    for ttf in sorted(fonts_dir.glob("*.ttf")):
+        mods_fonts += ["-a", f"{ttf}=assets/fuentes/{ttf.name}"]
+    for lic in sorted((fonts_dir / "licencias").glob("*")) + [fonts_dir / "LICENCIAS.md"]:
+        if lic.is_file():
+            mods_fonts += ["-a", f"{lic}=assets/fuentes/licencias/{lic.name}"]
     vpk = out / "T123Recomp.vpk"
     pack = [BIN / "vita-pack-vpk.exe", "-s", sfo, "-b", self_,
             "-a", f"{font}=assets/font.rgba",
@@ -162,7 +170,7 @@ def main() -> None:
             "-a", f"{sce_sys / 'livearea/contents/bg.png'}=sce_sys/livearea/contents/bg.png",
             "-a", f"{sce_sys / 'livearea/contents/startup.png'}=sce_sys/livearea/contents/startup.png",
             "-a", f"{sce_sys / 'livearea/contents/template.xml'}=sce_sys/livearea/contents/template.xml",
-            *extra, *glyph_font, work / vpk.name]
+            *extra, *glyph_font, *mods_fonts, work / vpk.name]
     run(pack)
     if work != out:
         shutil.copyfile(work / vpk.name, vpk)
