@@ -1112,7 +1112,36 @@ static void heartbeat(int drawn) {
     next = now + 10000000;
 }
 
+/* v39: sync-log.txt writes the fight's state every 30 battle frames (SokuLib offsets:
+   BattleManager at *0x8985E4, frame count +4, characters +0x0C/+0x10, HP +0x184,
+   position +0xEC). Comparing the two traces of a netplay match shows whether both sides
+   saw the same fight, without seeing either screen. */
+static void sync_log(void) {
+    static int on = -1;
+    static uint32_t last = 0xFFFFFFFFu;
+    if (on < 0) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s/sync-log.txt", host_data_dir);
+        FILE *f = fopen(path, "rb");
+        on = f != NULL;
+        if (f) fclose(f);
+    }
+    if (!on) return;
+    uint32_t bm = rd32(0x008985E4u);
+    if (bm < 0x00400000u || bm >= 0x07FF0000u) { last = 0xFFFFFFFFu; return; }
+    uint32_t frame = rd32(bm + 4), l = rd32(bm + 0x0C), r = rd32(bm + 0x10);
+    if (frame == last || frame % 30) return;
+    last = frame;
+    if (l < 0x00400000u || l >= 0x07FF0000u || r < 0x00400000u || r >= 0x07FF0000u) return;
+    float xl, yl, xr, yr;
+    uint32_t v;
+    v = rd32(l + 0xEC); memcpy(&xl, &v, 4); v = rd32(l + 0xF0); memcpy(&yl, &v, 4);
+    v = rd32(r + 0xEC); memcpy(&xr, &v, 4); v = rd32(r + 0xF0); memcpy(&yr, &v, 4);
+    trace("# sync: frame %u hp %d %d pos %.1f,%.1f %.1f,%.1f", frame, (int16_t)rd16(l + 0x184),
+          (int16_t)rd16(r + 0x184), xl, yl, xr, yr);
+}
 void render_present(void) {
+    sync_log();
     ime_poll();                                  /* the keyboard for text fields (Vita) */
     net_poll();                                  /* SceNet + ad-hoc search, from the first frame (Vita) */
     if (ime_dialog_active()) skip_drawing = 0;   /* the dialog needs a swap every frame */
