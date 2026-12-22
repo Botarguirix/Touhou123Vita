@@ -161,9 +161,25 @@ API(SendMessageA) { ret_stdcall(c, 0, 4); }
 API(ShowCursor) { ret_stdcall(c, 0, 1); }
 API(GetDC) { ret_stdcall(c, FAKE_HDC, 1); }
 API(ReleaseDC) { ret_stdcall(c, 1, 2); }
-API(OpenClipboard) { ret_stdcall(c, 0, 1); }
+/* v40: the clipboard holds the server found on the LAN ("ip:port", net_found_server), so
+   "Connect to IP from Clipboard" connects without typing; otherwise it is empty. */
+API(OpenClipboard) { /* only with a server to offer: on an empty clipboard the game used the
+                         NULL handle and crashed (it skips the clipboard when this fails) */
+    char found[32];
+    ret_stdcall(c, net_found_server(found, sizeof found) ? 1u : 0u, 1);
+}
 API(CloseClipboard) { ret_stdcall(c, 1, 0); }
-API(GetClipboardData) { ret_stdcall(c, 0, 1); }
+API(GetClipboardData) {
+    static uint32_t text;
+    char found[32];
+    uint32_t r = 0;
+    if (ARG(c, 0) == 1 /* CF_TEXT */ && net_found_server(found, sizeof found)) {
+        if (!text) text = heap_alloc(32, 1);
+        if (text) { memcpy(G(text), found, strlen(found) + 1); r = text; }
+    }
+    trace("GetClipboardData(%u) = %s", (unsigned)ARG(c, 0), r ? found : "(empty)");
+    ret_stdcall(c, r, 1);
+}
 API(ToAscii) { ret_stdcall(c, 0, 5); }
 
 /* wsprintfA(buffer, format, ...): cdecl with guest varargs. Supports the conversions
