@@ -13,7 +13,7 @@
 enum { CACHE_LIMIT=8*1024*1024, ENTRY_LIMIT=4096 };
 typedef struct Entry {
     struct Entry *next;
-    int height, weight, face;
+    int height, weight, face, xscale; /* xscale: 16.16 horizontal scale (v38) */
     uint16_t code;
     GlyphMetrics gm;
     uint32_t bytes;
@@ -90,7 +90,7 @@ int glyph_find_face(const char *family) {
         if (!strcmp(extra_name[i],family) || !strcmp(extra[i]->family_name,family)) id=(int)i+1;
     pthread_mutex_unlock(&lock);return id;
 }
-static Entry *raster(int height,int weight,uint16_t code,int face_id) {
+static Entry *raster(int height,int weight,uint16_t code,int face_id,int xscale) {
     /* v35: a local named 'face' would be in scope in its own initialiser, so the main face
        (Noto, id 0) came from an uninitialised value and FT_Request_Size crashed (any text
        that fell back to Noto with the English patch, th123e-fonts-off.txt, layout off) */
@@ -100,8 +100,12 @@ static Entry *raster(int height,int weight,uint16_t code,int face_id) {
     int h=height ? height:16;
     FT_Size_RequestRec request={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,
                                0,(FT_Long)(h<0 ? -h:h)*64,0,0};
-    if (FT_Request_Size(face,&request)
-        || FT_Load_Char(face,code,FT_LOAD_NO_BITMAP|FT_LOAD_TARGET_NORMAL)) return NULL;
+    if (FT_Request_Size(face,&request)) return NULL;
+    FT_Matrix squeeze={xscale,0,0,0x10000};
+    if (xscale!=0x10000) FT_Set_Transform(face,&squeeze,NULL);
+    int load_failed=FT_Load_Char(face,code,FT_LOAD_NO_BITMAP|FT_LOAD_TARGET_NORMAL);
+    if (xscale!=0x10000) FT_Set_Transform(face,NULL,NULL);
+    if (load_failed) return NULL;
     if (weight>=600) FT_GlyphSlot_Embolden(face->glyph);
     else if (!face_id && (h<0 ? -h : h)<=18 && face->glyph->format==FT_GLYPH_FORMAT_OUTLINE) /* Noto only */
         /* The game's small text (14 px) is drawn with MS Gothic, whose bitmaps are crisp; the
@@ -121,7 +125,7 @@ static Entry *raster(int height,int weight,uint16_t code,int face_id) {
     if (bytes && (bitmap->pixel_mode!=FT_PIXEL_MODE_GRAY || bitmap->num_grays!=256)) return NULL;
     Entry *entry=calloc(1,sizeof(Entry)+bytes);
     if (!entry) return NULL;
-    entry->height=height;entry->weight=weight;entry->code=code;entry->bytes=bytes;entry->face=face_id;
+    entry->height=height;entry->weight=weight;entry->xscale=xscale;entry->code=code;entry->bytes=bytes;entry->face=face_id;
     entry->gm=(GlyphMetrics){bitmap->width,bitmap->rows,slot->bitmap_left,slot->bitmap_top,
                             (int16_t)advance_x,(int16_t)advance_y};
     /* coverage 0..255 -> 4-bit gray 0..16 through a contrast curve (gamma 0.6, gain 1.2):
@@ -141,8 +145,9 @@ static Entry *raster(int height,int weight,uint16_t code,int face_id) {
     return entry;
 }
 /* v36: the MODS menu's font drawn in place of the original one without moving any text:
-   scaled so that its 'H' is as tall as the original's, but smaller when its widest letter
-   would not fit in the original's character cell; it advances like the original. */
+   sized between its 'H' and the original's cell (see v38 below), letters still too wide
+   narrowed to the cell; it advances like the original. */
+static uint32_t glyph_gray4_scaled(int,int,uint16_t,int,int,GlyphMetrics*,uint8_t*,uint32_t);
 static FT_Face face_by_id(int id) { return id>0 && id<=(int)extra_count ? extra[id-1] : face; }
 static int request(FT_Face f,int h) {
     FT_Size_RequestRec r={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,0,(FT_Long)(h<0 ? -h:h)*64,0,0};
@@ -167,25 +172,36 @@ uint32_t glyph_gray4_fit(int height,int weight,uint16_t code,int face_id,int ref
     if (!f || !r) { pthread_mutex_unlock(&lock); return UINT32_MAX; }
     if (!fitted) {
         long ref_cap=cap_height(r,h), cap=cap_height(f,h);
-        fitted=cap>0 && ref_cap>0 ? (int)((long long)h*ref_cap/cap) : h;
-        /* the game draws every character in a cell as wide as the original one (MS Gothic,
-           or the patch's monospaced font): the widest letter of the chosen font must fit
-           in it, or the next cell cuts it ('Ascension' came out as 'Pscension') */
+        int tall=cap>0 && ref_cap>0 ? (int)((long long)h*ref_cap/cap) : h;
+        /* v38: the game draws every character in a cell as wide as the original one (MS
+           Gothic, or the patch's monospaced font). Sized only by the 'H', a wide font such as
+           Orbitron overflows it ('Ascension' came out as 'Pscension'); sized so that 'M' fits,
+           it was too small to read. Now its 'n' must fit in the original's 'n', but the font
+           is never made smaller than 85% of the 'H' size; the letters still wider than their
+           cell (M, W, m...) are narrowed one by one below. */
+        fitted=tall;
         long ref_n=advance26(r,h,'n');
-        for (int k=0;k<8 && ref_n>0;++k) {
-            long widest=0;
-            for (const char *p="MWmAw";*p;++p) { long a=advance26(f,fitted,(uint16_t)*p); if (a>widest) widest=a; }
-            if (widest<=0 || widest<=ref_n) break;
-            fitted=(int)((long long)fitted*ref_n/widest);
+        for (int k=0;k<6 && ref_n>0;++k) {
+            long n=advance26(f,fitted,'n');
+            if (n<=0 || n<=ref_n) break;
+            fitted=(int)((long long)fitted*ref_n/n);
         }
+        int least=(int)((long long)tall*85/100);
+        if ((tall>0 && fitted<least) || (tall<0 && fitted>least)) fitted=least;
         if (!fitted) fitted=h;
         if (memo_n<64) memo[memo_n++]=(typeof(memo[0])){h,face_id,ref_id,fitted};
     }
     long adv=advance26(r,h,code);
     if (adv<0) adv=advance26(r,h,'n');
     cell=adv>0 ? (int)((adv+32)>>6) : 0;
+    int xscale=0x10000;
+    long own=advance26(f,fitted,code);
+    if (adv>0 && own>adv) { /* narrow this letter to its cell, down to 60% */
+        xscale=(int)((long long)adv*0x10000/own);
+        if (xscale<0x9999) xscale=0x9999;
+    }
     pthread_mutex_unlock(&lock);
-    uint32_t got=glyph_gray4_face(fitted,weight,code,face_id,gm,buf,size); /* fitted keeps the sign of height */
+    uint32_t got=glyph_gray4_scaled(fitted,weight,code,face_id,xscale,gm,buf,size); /* fitted keeps the sign of height */
     if (got!=UINT32_MAX && cell) gm->cell_inc_x=(int16_t)cell;
     return got;
 }
@@ -213,17 +229,20 @@ uint32_t glyph_gray4(int height,int weight,uint16_t code,GlyphMetrics *gm,uint8_
     return glyph_gray4_face(height,weight,code,0,gm,buf,size);
 }
 uint32_t glyph_gray4_face(int height,int weight,uint16_t code,int face_id,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
+    return glyph_gray4_scaled(height,weight,code,face_id,0x10000,gm,buf,size);
+}
+static uint32_t glyph_gray4_scaled(int height,int weight,uint16_t code,int face_id,int xscale,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
     if (!gm) return UINT32_MAX;
     pthread_mutex_lock(&lock);
     if (!face) { pthread_mutex_unlock(&lock);return UINT32_MAX; }
     Entry **link=&cache;
     while (*link && !((*link)->height==height && (*link)->weight==weight && (*link)->code==code
-                      && (*link)->face==face_id))
+                      && (*link)->face==face_id && (*link)->xscale==xscale))
         link=&(*link)->next;
     Entry *entry=*link;
     if (entry) { *link=entry->next; }
     else {
-        entry=raster(height,weight,code,face_id);
+        entry=raster(height,weight,code,face_id,xscale);
         if (!entry) { pthread_mutex_unlock(&lock);return UINT32_MAX; }
         /* LRU: el principio es el mas reciente. Incluye metadatos en el limite. */
         while (cache && (cache_bytes+sizeof(Entry)+entry->bytes>CACHE_LIMIT || cache_count>=ENTRY_LIMIT)) {
