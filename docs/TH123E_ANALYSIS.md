@@ -7,7 +7,7 @@ Rehecho el 21 de diciembre de 2026. El análisis original se perdió con el disc
 - **Fase 1** (recursos de `th123e.dat`), **fase 2** (las tres TTF; `th123e.c`, `glyph.c`) y **fase 3a** (código del parche; v33) están hechas y comprobadas en la Vita.
 - Para la fase 3a, los parches no se leen de forma estática: `tools/th123e_lift_table.py` **emula con Unicorn** el instalador del DLL, porque tiene bucles que rellenan con NOP y ramas según la configuración. Salen 214 escrituras reales, frente a las 137 de `tools/th123e_patches.py`, que solo ve la primera vuelta de cada bucle. La tabla resultante (124 regiones para el lifter y 16 omitidas) se queda en `artifacts/`.
 - El lifter genera, en cada región, la versión parcheada y la original (`t123e_on`). El host copia la imagen del DLL como datos e implementa sus seis ganchos de fuente.
-- **Fase 3b, pendiente:** el ancho proporcional (0x436750), el separador `\,` (0x82112A) y los ganchos 0x6578131A, 0x657813F6, 0x657820F8 y 0x657812F4.
+- **Fase 3b (v34), hecha:** el ancho proporcional (0x436750), el separador `\,` de los CSV (0x82112A), los escapes `\' \" \\ \,` del texto (0x6578131A), el espaciado mínimo (0x657813F6), las etiquetas `<…>` antes de `sprintf` (0x657820F8) y el ajuste de posición (0x657812F4). Comprobado en la Vita: las descripciones de cartas con comas ya no se cortan. Ya no se omite nada, salvo lo que resuelve el host y el NOP mal puesto.
 - La emulación confirma el error de 0x412130: el parche escribe ahí el NOP. No se reproduce.
 
 ## Archivos analizados

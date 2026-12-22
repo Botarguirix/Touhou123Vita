@@ -33,7 +33,7 @@ HELPERS = {0x657815F0: "copy", 0x65781620: "rel32", 0x6578163E: "dword", 0x65781
 STDCALL_STUBS = {0x657A0874: 4}  # VirtualProtect
 DLL_LO, DLL_HI = 0x65780000, 0x657C0000
 
-# Sitios que el host ya resuelve por su cuenta o que quedan para la fase 3b.
+# Sitios que el host resuelve por su cuenta (fases 1 y 2) o que no se reproducen.
 SKIP = {
     0x40D227: "apertura de recursos: la intercepción de 0x41C080 (fase 1) ya lo hace",
     0x411C63: "juego de caracteres de CreateFontA: el host decide la fuente (fase 2)",
@@ -43,15 +43,6 @@ SKIP = {
     0x4120C2: "GetGlyphOutlineA: el host usa la fuente del parche (fase 2)",
     0x41213B: "GetGlyphOutlineA: el host usa la fuente del parche (fase 2)",
     0x412130: "NOP mal puesto por el propio parche (debía ir en 0x412140): no se reproduce",
-    0x40F5FF: "gancho 0x6578131A sin clasificar (fase 3b)",
-    0x4129F6: "gancho 0x657813F6 sin clasificar (fase 3b)",
-    0x44C91C: "gancho 0x657820F8 sin clasificar (fase 3b)",
-    0x44EEA3: "bloque copiado + gancho 0x657812F4 de posición (fase 3b)",
-    0x436750: "ancho proporcional, gancho 0x6578218C (fase 3b)",
-    0x436791: "ancho proporcional (fase 3b)",
-    0x43679A: "ancho proporcional (fase 3b)",
-    0x82112A: "separador \\, de los CSV, gancho 0x65781396 (fase 3b)",
-    0x82113D: "separador \\, de los CSV (fase 3b)",
 }
 # Inmediatos que los ganchos de fuente cambian mientras dibujan: el lifter los lee de
 # t123e_rt[i] en vez de fijarlos (índice = posición en esta lista).
