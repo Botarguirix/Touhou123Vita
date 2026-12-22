@@ -18,6 +18,7 @@
 #include <psp2/pspnet_adhoc.h>
 #include <psp2/pspnet_adhocctl.h>
 #include <psp2/sysmodule.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,17 @@ static volatile int paired, requested;
 static volatile uint32_t peer_ip;  /* network order */
 static volatile uint32_t game_dst; /* the address the game last sent to (network order) */
 static int match_id = -1;
+/* v40: finding the server without typing its address (Wi-Fi mode). A socket the game bound and
+   that waits before it ever sends is a server ("Server Setup"): its port is announced on the
+   LAN once a second (UDP broadcast, DISCOVERY_PORT). The other Vita keeps the last server it
+   heard, and the game's "Connect to IP from Clipboard" reads it as "ip:port" (other.c). */
+enum { DISCOVERY_PORT = 10799 };
+static void *discovery_thread(void *arg);
+static uint16_t bound_port[MAX_SOCKETS];    /* host order, 0 = not bound */
+static volatile int sent_first[MAX_SOCKETS], got_any[MAX_SOCKETS];
+static volatile uint32_t found_ip;          /* network order */
+static volatile uint16_t found_port;        /* host order */
+static volatile uint64_t found_at;
 
 int net_enabled(void) {
     if (mode_adhoc < 0) {
@@ -175,6 +187,15 @@ static void net_start(void) {
     trace("# net: sceNetInit -> %08x", (unsigned)r);
     r = sceNetCtlInit();
     trace("# net: sceNetCtlInit -> %08x", (unsigned)r);
+    if (mode_wifi) {
+        pthread_t id;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 32 * 1024);
+        int e = pthread_create(&id, &attr, discovery_thread, NULL);
+        pthread_attr_destroy(&attr);
+        if (e) trace("# net: discovery thread not started (%d)", e);
+    }
     if (mode_adhoc) {
         /* the ad-hoc libraries are separate system modules: without them their imports
            resolve to address 0 and the first call (sceNetAdhocInit) crashed the game at start */
@@ -190,6 +211,94 @@ static void net_start(void) {
 }
 
 static unsigned hello_events;
+
+static uint32_t ctl_addr(int what) { /* network order, 0 if unknown */
+    SceNetCtlInfo info;
+    memset(&info, 0, sizeof info);
+    if (sceNetCtlInetGetInfo(what, &info) != 0) return 0;
+    unsigned a, b, c, d;
+    if (sscanf(what == SCE_NETCTL_INFO_GET_NETMASK ? info.netmask : info.ip_address, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return 0;
+    return a | b << 8 | c << 16 | d << 24;
+}
+static void *discovery_thread(void *arg) {
+    (void)arg;
+    int ds = sceNetSocket("t123find", SCE_NET_AF_INET, SCE_NET_SOCK_DGRAM, 0);
+    if (ds < 0) { trace("# net: discovery socket -> %08x", (unsigned)ds); return NULL; }
+    int on = 1, timeout = 500000;
+    sceNetSetsockopt(ds, SCE_NET_SOL_SOCKET, SCE_NET_SO_BROADCAST, &on, sizeof on);
+    sceNetSetsockopt(ds, SCE_NET_SOL_SOCKET, SCE_NET_SO_REUSEADDR, &on, sizeof on);
+    sceNetSetsockopt(ds, SCE_NET_SOL_SOCKET, SCE_NET_SO_RCVTIMEO, &timeout, sizeof timeout);
+    SceNetSockaddrIn a;
+    memset(&a, 0, sizeof a);
+    a.sin_len = sizeof a;
+    a.sin_family = SCE_NET_AF_INET;
+    a.sin_port = sceNetHtons(DISCOVERY_PORT);
+    int r = sceNetBind(ds, (SceNetSockaddr *)&a, sizeof a);
+    trace("# net: discovery on port %d -> %08x", DISCOVERY_PORT, (unsigned)r);
+    uint64_t next_announce = 0;
+    unsigned announced = 0, heard = 0;
+    /* discovery-to.txt: one more address for the announcement (tests in Vita3K, whose own
+       address is the PC's WSL adapter, so neither broadcast reaches the Wi-Fi) */
+    uint32_t extra = 0;
+    {
+        FILE *f = fopen("ux0:data/touhou123vita/discovery-to.txt", "rb");
+        unsigned x1, x2, x3, x4;
+        char text[32] = "";
+        if (f) { if (fgets(text, sizeof text, f) && sscanf(text, "%u.%u.%u.%u", &x1, &x2, &x3, &x4) == 4) extra = x1 | x2 << 8 | x3 << 16 | x4 << 24; fclose(f); }
+        if (extra) trace("# net: also announcing to %s (discovery-to.txt)", text);
+    }
+    for (;;) {
+        uint64_t now = platform_ticks_us();
+        if (now >= next_announce) {
+            next_announce = now + 1000000;
+            uint16_t port = 0;
+            for (int i = 0; i < MAX_SOCKETS && !port; i++)
+                if (sockets[i] >= 0 && bound_port[i] && !sent_first[i]) port = bound_port[i];
+            if (port) {
+                char msg[32];
+                int n = snprintf(msg, sizeof msg, "T123SRV1 %u", (unsigned)port);
+                uint32_t ip = ctl_addr(SCE_NETCTL_INFO_GET_IP_ADDRESS), mask = ctl_addr(SCE_NETCTL_INFO_GET_NETMASK);
+                uint32_t targets[3] = {ip && mask ? (ip & mask) | ~mask : 0, SCE_NET_INADDR_BROADCAST, extra};
+                for (int t = 0; t < 3; t++) {
+                    if (!targets[t]) continue;
+                    SceNetSockaddrIn to = a;
+                    to.sin_addr.s_addr = targets[t];
+                    int w = sceNetSendto(ds, msg, (unsigned)n, 0, (SceNetSockaddr *)&to, sizeof to);
+                    if (announced < 4) trace("# net: announcing server port %u to %08x -> %d", (unsigned)port, (unsigned)targets[t], w);
+                }
+                announced++;
+            }
+        }
+        char buf[64];
+        SceNetSockaddrIn from;
+        unsigned flen = sizeof from;
+        int got = sceNetRecvfrom(ds, buf, sizeof buf - 1, 0, (SceNetSockaddr *)&from, &flen);
+        if (got > 0) {
+            buf[got] = 0;
+            unsigned port;
+            if (sscanf(buf, "T123SRV1 %u", &port) == 1 && port && port < 65536
+                && from.sin_addr.s_addr != ctl_addr(SCE_NETCTL_INFO_GET_IP_ADDRESS)) {
+                if (found_ip != from.sin_addr.s_addr || found_port != port || heard < 1) {
+                    char text[16];
+                    ip_text(from.sin_addr.s_addr, text);
+                    trace("# net: found a server at %s:%u", text, port);
+                }
+                heard++;
+                found_ip = from.sin_addr.s_addr;
+                found_port = (uint16_t)port;
+                found_at = platform_ticks_us();
+            }
+        }
+    }
+    return NULL;
+}
+int net_found_server(char *out, int size) {
+    if (!found_at || platform_ticks_us() - found_at > 10000000u) return 0;
+    char text[16];
+    ip_text(found_ip, text);
+    snprintf(out, (size_t)size, "%s:%u", text, (unsigned)found_port);
+    return 1;
+}
 
 const char *net_own_ip(void) {
     static char text[20];
@@ -260,12 +369,15 @@ int net_bind(int s, uint16_t port_be) {
     a.sin_port = port_be;
     a.sin_addr.s_addr = 0;
     int r = sceNetBind(sockets[s], (SceNetSockaddr *)&a, sizeof a);
+    bound_port[s] = r < 0 ? 0 : (uint16_t)(port_be >> 8 | (port_be & 255) << 8);
+    sent_first[s] = got_any[s] = 0;
     trace("# net: bind socket %d to port %u -> %08x", s, (unsigned)(port_be >> 8 | (port_be & 255) << 8), (unsigned)r);
     return r < 0 ? -1 : 0;
 }
 
 int net_send(int s, const void *data, int len, uint32_t addr_be, uint16_t port_be) {
     if (!valid(s)) return -1;
+    if (!got_any[s]) sent_first[s] = 1; /* a client: it speaks first */
     uint32_t dst = addr_be;
     if (mode_adhoc) {
         game_dst = addr_be;
@@ -310,6 +422,7 @@ int net_recv(int s, void *buf, int len, uint32_t *addr_be, uint16_t *port_be) {
             }
             *addr_be = ip;
             *port_be = port;
+            got_any[s] = 1;
             static unsigned got;
             if (got++ < 3) trace("# net: first datagrams received: %d bytes", r);
             return r;
@@ -335,5 +448,6 @@ int net_close(int s) {
     int r = sceNetSocketClose(sockets[s]);
     trace("# net: closed socket %d -> %08x", s, (unsigned)r);
     sockets[s] = -1;
+    bound_port[s] = 0;
     return 0;
 }

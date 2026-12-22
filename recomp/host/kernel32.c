@@ -737,6 +737,35 @@ API(CompareStringA) { /* (locale, flags, s1, n1, s2, n2) */
     int32_t na = (int32_t)ARG(c, 3), nb = (int32_t)ARG(c, 5);
     ret_stdcall(c, compare_units(ARG(c, 1), a, na < 0 ? (int32_t)strlen(a) : na, b, nb < 0 ? (int32_t)strlen(b) : nb, 0), 6);
 }
+/* v40: LCMapStringA(locale, flags, src, n, dst, size), reached through "Connect to IP from
+   Clipboard": a copy, with LCMAP_LOWERCASE/UPPERCASE applied to ASCII; the Shift-JIS
+   full-width digits, letters, '.' and ':' become ASCII under LCMAP_HALFWIDTH. */
+API(LCMapStringA) {
+    uint32_t flags = ARG(c, 1);
+    const uint8_t *src = (const uint8_t *)STR(ARG(c, 2));
+    int32_t n = (int32_t)ARG(c, 3), size = (int32_t)ARG(c, 5);
+    if (n < 0) n = (int32_t)strlen((const char *)src) + 1;
+    char out[1024];
+    int32_t m = 0;
+    for (int32_t i = 0; i < n && m < (int32_t)sizeof out; i++) {
+        uint8_t ch = src[i];
+        if ((flags & 0x00400000u) && ch == 0x81 && i + 1 < n && (src[i + 1] == 0x44 || src[i + 1] == 0x46)) {
+            out[m++] = src[i + 1] == 0x44 ? '.' : ':'; i++; continue;
+        }
+        if ((flags & 0x00400000u) && ch == 0x82 && i + 1 < n && src[i + 1] >= 0x4F && src[i + 1] <= 0x9A) {
+            uint8_t t = src[i + 1];
+            out[m++] = (char)(t <= 0x58 ? '0' + (t - 0x4F) : t >= 0x60 && t <= 0x79 ? 'A' + (t - 0x60) : t >= 0x81 ? 'a' + (t - 0x81) : '?');
+            i++; continue;
+        }
+        if ((flags & 0x100u) && ch >= 'A' && ch <= 'Z') ch = (uint8_t)(ch + 32);
+        if ((flags & 0x200u) && ch >= 'a' && ch <= 'z') ch = (uint8_t)(ch - 32);
+        out[m++] = (char)ch;
+    }
+    uint32_t r = (uint32_t)m;
+    if (size > 0) { if (m > size) r = 0; else memcpy(STR(ARG(c, 4)), out, (size_t)m); }
+    trace("LCMapStringA(%08x, %d bytes) = %u", (unsigned)flags, (int)n, (unsigned)r);
+    ret_stdcall(c, r, 6);
+}
 API(CompareStringW) {
     const uint16_t *a = (const uint16_t *)G(ARG(c, 2)), *b = (const uint16_t *)G(ARG(c, 4));
     int32_t na = (int32_t)ARG(c, 3), nb = (int32_t)ARG(c, 5);
@@ -859,7 +888,7 @@ const ApiEntry win32_kernel32[] = {
     E(FindFirstFileA), E(FindNextFileA), E(FindClose),
     E(CreateDirectoryA), E(DeleteFileA), E(SetCurrentDirectoryA), E(GetCurrentDirectoryA), E(lstrlenA),
     E(CopyFileA), E(MoveFileA), E(GlobalLock), E(GlobalUnlock), E(GetStringTypeExA),
-    {"GetStringTypeA", GetStringTypeExA}, E(CompareStringA), E(CompareStringW),
+    {"GetStringTypeA", GetStringTypeExA}, E(CompareStringA), E(CompareStringW), E(LCMapStringA),
     E(GetPrivateProfileIntA), E(GetPrivateProfileStringA),
     E(GetConsoleCP), E(GetConsoleOutputCP), E(GetConsoleMode), E(RaiseException), E(UnhandledExceptionFilter),
     {NULL, NULL},

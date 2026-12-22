@@ -34,6 +34,7 @@ int host_nosound(void) { return getenv("T123_NOSOUND") != NULL; }
 int net_enabled(void) { return 0; }
 void net_poll(void) {}
 const char *net_own_ip(void) { return ""; }
+int net_found_server(char *out, int size) { (void)out; (void)size; return 0; }
 int net_open(void) { return -1; }
 int net_bind(int s, uint16_t port_be) { (void)s; (void)port_be; return -1; }
 int net_send(int s, const void *data, int len, uint32_t addr_be, uint16_t port_be) { (void)s; (void)data; (void)len; (void)addr_be; (void)port_be; return -1; }
