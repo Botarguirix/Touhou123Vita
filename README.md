@@ -127,12 +127,12 @@ La fuente elegida ocupa el mismo hueco que la original, así que ningún texto s
 
 ### Juego en red por Wi-Fi
 
-Probado entre dos Vitas conectadas al mismo router: conexión, selección de personaje y escenario y pelea (59 FPS). **No se ha probado contra el juego en PC** ni por internet. Los dos jugadores necesitan el port y sus propios archivos.
+Probado entre dos Vitas conectadas al mismo router: conexión (sin teclear la dirección), selección de personaje y escenario y pelea (59 FPS); y contra Vita3K en un PC, sin desincronización. **No se ha probado contra el juego en PC** ni por internet. Los dos jugadores necesitan el port y sus propios archivos.
 
 1. En las dos Vitas, crea el archivo vacío `ux0:data/touhou123vita/wifi.txt`.
-2. En la Vita que se une (cliente), crea `ux0:data/touhou123vita/peer-ip.txt` con la IP de la otra Vita y el puerto del servidor, por ejemplo `192.168.1.74:10800`. La IP se ve en los ajustes de Wi-Fi de la otra consola (red conectada). Con este archivo no hace falta teclear la dirección en el juego.
-3. Servidor: *Vs Network → Server Setup*, confirma el puerto y espera.
-4. Cliente: *Vs Network → Assign IP/Port and Connect to Server*, confirma y responde **Yes** a *Play a match?*
+2. Servidor: *Vs Network → Server Setup*, confirma el puerto y espera. Mientras espera, la Vita se anuncia en la red Wi-Fi.
+3. Cliente: *Vs Network → Connect to IP from Clipboard*. El juego propone la dirección del servidor que ha encontrado (*«192.168.1.74:10800 is the address?»*): responde **Yes** y luego **Yes** a *Play a match?*. No hace falta teclear nada.
+4. Si no aparece la dirección (algunos routers bloquean los anuncios entre consolas), usa *Assign IP/Port and Connect to Server* y escribe la IP y el puerto del servidor; la IP se ve en los ajustes de Wi-Fi de la otra consola. También puedes crear `ux0:data/touhou123vita/peer-ip.txt` con `IP:puerto` en el cliente.
 
 El modo ad hoc (`adhoc.txt`, sin router) está escrito pero no se ha probado.
 
@@ -275,12 +275,12 @@ The chosen font takes the original's slot, so no text moves; with very wide font
 
 ### Netplay over Wi-Fi
 
-Tested between two Vitas on the same router: connection, character and stage select, and a fight (59 FPS). **Not tested against the PC game** nor over the internet. Both players need the port and their own files.
+Tested between two Vitas on the same router: connection (without typing the address), character and stage select, and a fight (59 FPS); and against Vita3K on a PC, with no desync. **Not tested against the PC game** nor over the internet. Both players need the port and their own files.
 
 1. On both Vitas, create the empty file `ux0:data/touhou123vita/wifi.txt`.
-2. On the Vita that joins (client), create `ux0:data/touhou123vita/peer-ip.txt` with the other Vita's IP and the server's port, for example `192.168.1.74:10800`. The IP is shown in the Wi-Fi settings of the other console (connected network). With this file there is no need to type the address in the game.
-3. Server: *Vs Network → Server Setup*, confirm the port and wait.
-4. Client: *Vs Network → Assign IP/Port and Connect to Server*, confirm and answer **Yes** to *Play a match?*
+2. Server: *Vs Network → Server Setup*, confirm the port and wait. While it waits, the Vita announces itself on the Wi-Fi network.
+3. Client: *Vs Network → Connect to IP from Clipboard*. The game offers the address of the server it found (*"192.168.1.74:10800 is the address?"*): answer **Yes**, then **Yes** to *Play a match?*. Nothing to type.
+4. If no address shows up (some routers block announcements between consoles), use *Assign IP/Port and Connect to Server* and type the server's IP and port; the IP is shown in the Wi-Fi settings of the other console. You can also create `ux0:data/touhou123vita/peer-ip.txt` with `IP:port` on the client.
 
 Ad hoc mode (`adhoc.txt`, no router) is written but untested.
 

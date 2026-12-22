@@ -19,6 +19,9 @@ void net_poll(void);
 /* This Vita's address on the Wi-Fi router ("192.168.1.20"), or "" when it is not known or not
  * connected; shown in the title of the on-screen keyboard so it can be typed on the other Vita. */
 const char *net_own_ip(void);
+/* v40 (Wi-Fi mode): the last server announced on the LAN in the last 10 s as "ip:port";
+ * 1 if there is one. The game's "Connect to IP from Clipboard" reads it. */
+int net_found_server(char *out, int size);
 int net_open(void);      /* a UDP socket (>= 0), or -1 */
 int net_bind(int s, uint16_t port_be);
 int net_send(int s, const void *data, int len, uint32_t addr_be, uint16_t port_be);
