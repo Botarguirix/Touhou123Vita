@@ -127,7 +127,7 @@ La fuente elegida ocupa el mismo hueco que la original, así que ningún texto s
 
 ### Juego en red por Wi-Fi
 
-Probado entre dos Vitas conectadas al mismo router: conexión, selección de personaje y escenario y pelea (59 FPS). **No se ha probado contra el juego en PC** ni por internet. Los dos jugadores necesitan el port y sus propios archivos.
+Probado entre dos Vitas conectadas al mismo router: conexión (sin teclear la dirección), selección de personaje y escenario y pelea (59 FPS); y contra Vita3K en un PC, sin desincronización. **No se ha probado contra el juego en PC** ni por internet. Los dos jugadores necesitan el port y sus propios archivos.
 
 1. En las dos Vitas, crea el archivo vacío `ux0:data/touhou123vita/wifi.txt`.
 2. Servidor: *Vs Network → Server Setup*, confirma el puerto y espera. Mientras espera, la Vita se anuncia en la red Wi-Fi.
@@ -275,7 +275,7 @@ The chosen font takes the original's slot, so no text moves; with very wide font
 
 ### Netplay over Wi-Fi
 
-Tested between two Vitas on the same router: connection, character and stage select, and a fight (59 FPS). **Not tested against the PC game** nor over the internet. Both players need the port and their own files.
+Tested between two Vitas on the same router: connection (without typing the address), character and stage select, and a fight (59 FPS); and against Vita3K on a PC, with no desync. **Not tested against the PC game** nor over the internet. Both players need the port and their own files.
 
 1. On both Vitas, create the empty file `ux0:data/touhou123vita/wifi.txt`.
 2. Server: *Vs Network → Server Setup*, confirm the port and wait. While it waits, the Vita announces itself on the Wi-Fi network.
