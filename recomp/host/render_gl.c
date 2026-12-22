@@ -10,6 +10,7 @@
 #ifdef __vita__
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
+#include <psp2/io/fcntl.h>
 #include <pthread.h>
 #include <vitaGL.h>
 #else
@@ -115,10 +116,67 @@ static int platform_init(uint32_t width, uint32_t height) {
    common dialog draw over the frame and updates it */
 static void platform_swap(void) { vglSwapBuffers(ime_dialog_active() ? GL_TRUE : GL_FALSE); }
 int render_pump_events(void) { return 0; }
+/* v39: a pad driven by a file, for tests in Vita3K (where no agent presses buttons): with
+   <data>/pad-remote.txt present, <data>/pad-cmd.txt is read every 10 frames and removed.
+   Each line is "BUTTON frames" (CROSS, CIRCLE, SQUARE, TRIANGLE, UP, DOWN, LEFT, RIGHT, L,
+   R, START, SELECT; several joined with '+'), "WAIT frames" or "SHOT" (recomp-screen.bmp). */
+static struct { uint32_t buttons; int frames; } remote_q[256];
+static unsigned remote_head, remote_tail;
+static uint32_t remote_buttons(void) {
+    static int enabled = -1;
+    static unsigned tick;
+    char path[1100];
+    if (enabled < 0) {
+        snprintf(path, sizeof path, "%s/pad-remote.txt", host_data_dir);
+        FILE *f = fopen(path, "rb");
+        enabled = f != NULL;
+        if (f) fclose(f);
+        if (enabled) trace("# pad-remote: reading pad-cmd.txt");
+    }
+    if (!enabled) return 0;
+    if (++tick % 10 == 0 && remote_head == remote_tail) {
+        snprintf(path, sizeof path, "%s/pad-cmd.txt", host_data_dir);
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            static const struct { const char *name; uint32_t bit; } names[] = {
+                {"CROSS", SCE_CTRL_CROSS}, {"CIRCLE", SCE_CTRL_CIRCLE}, {"SQUARE", SCE_CTRL_SQUARE},
+                {"TRIANGLE", SCE_CTRL_TRIANGLE}, {"UP", SCE_CTRL_UP}, {"DOWN", SCE_CTRL_DOWN},
+                {"LEFT", SCE_CTRL_LEFT}, {"RIGHT", SCE_CTRL_RIGHT}, {"L", SCE_CTRL_LTRIGGER},
+                {"R", SCE_CTRL_RTRIGGER}, {"START", SCE_CTRL_START}, {"SELECT", SCE_CTRL_SELECT}};
+            char line[128];
+            while (fgets(line, sizeof line, f) && remote_tail - remote_head < 256) {
+                char word[96]; int frames = 6;
+                if (sscanf(line, "%95s %d", word, &frames) < 1) continue;
+                uint32_t bits = 0;
+                if (!strcmp(word, "SHOT")) bits = 0x80000000u, frames = 1;
+                else if (strcmp(word, "WAIT"))
+                    for (char *t = strtok(word, "+"); t; t = strtok(NULL, "+"))
+                        for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+                            if (!strcmp(t, names[i].name)) bits |= names[i].bit;
+                remote_q[remote_tail % 256].buttons = bits;
+                remote_q[remote_tail % 256].frames = frames > 0 ? frames : 1;
+                remote_tail++;
+                if (bits && !(bits & 0x80000000u)) { /* release between presses */
+                    remote_q[remote_tail % 256].buttons = 0;
+                    remote_q[remote_tail % 256].frames = 3;
+                    remote_tail++;
+                }
+            }
+            fclose(f);
+            sceIoRemove(path);
+        }
+    }
+    if (remote_head == remote_tail) return 0;
+    uint32_t b = remote_q[remote_head % 256].buttons;
+    if (b & 0x80000000u) { render_capture_bmp(NULL); b = 0; trace("# pad-remote: SHOT"); }
+    if (--remote_q[remote_head % 256].frames <= 0) remote_head++;
+    return b;
+}
 void render_keyboard_state(uint8_t dik[256]) {
     SceCtrlData pad;
     memset(&pad, 0, sizeof pad);
     sceCtrlPeekBufferPositive(0, &pad, 1);
+    pad.buttons |= remote_buttons();
     /* every change goes to the trace: the idle game left the title on its own on the
        Vita but not on PC, so check what the pad reports */
     static uint32_t last = 0xFFFFFFFFu;
