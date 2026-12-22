@@ -1202,6 +1202,7 @@ int render_capture_bmp(const char *path) {
         last_frame = malloc((size_t)VITA_W * VITA_H * 4);
     capture_w = VITA_W;
     capture_h = VITA_H;
+    glFinish(); /* v39: Vita3K copies the rendered surface back to memory only once the GPU is done */
     if (last_frame) {
         SceDisplayFrameBuf fb;
         memset(&fb, 0, sizeof fb);
