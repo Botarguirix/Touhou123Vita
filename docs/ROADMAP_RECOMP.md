@@ -102,6 +102,8 @@ Matriz de pruebas por modo, personaje y escenario, ejecutada en Vita3K y reparti
 
 ### P3 — Multijugador: ADHOC (ver sección 4)
 
+**Estado (2026-12-22, beta 0.3.4):** el juego en red **por Wi-Fi** (infraestructura, `wifi.txt`) funciona entre dos Vitas reales (.74 servidor, .79 cliente): conexión, selección de personaje y escenario sincronizadas y pelea cargada (59 FPS). Hicieron falta dos arreglos: pilas del host más pequeñas para los hilos del juego (los de red no llegaban a crearse por falta de memoria de usuario) y `peer-ip.txt` con `IP:puerto`. Falta: una pelea completa comparando las dos pantallas, el modo ad hoc puro (`adhoc.txt`, sin router; puede exigir cortar el Wi-Fi del agente) y la prueba contra PC.
+
 ### P4 — Robustez y pulido
 
 - Sesiones largas (1 h) sin fuga de memoria, de hilos ni de pilas (ya se corrigió una fuga de pilas de 1 MiB por pelea).

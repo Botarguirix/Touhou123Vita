@@ -1,4 +1,4 @@
-# Touhou123Vita — beta 0.3.3
+# Touhou123Vita — beta 0.3.4
 **ULTRA IA VIBECODED!**
 **Touhou 12.3: Hisoutensoku for PS Vita / para PS Vita** · Static recompilation / Recompilación estática (x86 → C → ARM).
 
@@ -19,7 +19,7 @@ Proyecto de fans no afiliado a **Team Shanghai Alice, Twilight Frontier ni Sony*
 | Requisito | Detalle |
 |---|---|
 | Consola | PS Vita preparada para ejecutar homebrew (HENkaku/Ensō según tu instalación) y VitaShell para instalar el VPK y copiar archivos. |
-| Port | [Touhou123Vita beta 0.3.3](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.3-beta). No necesitas VitaSDK ni compilar para instalar este VPK. |
+| Port | [Touhou123Vita beta 0.3.4](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.4-beta). No necesitas VitaSDK ni compilar para instalar este VPK. |
 | Juego | **Touhou 12.3: Hisoutensoku, versión japonesa original 1.10a**, de tu copia legal. La versión 1.01 y los ejecutables modificados no son la entrada compatible. |
 | Archivos obligatorios | `th123.exe`, `th123a.dat`, `th123b.dat` y `th123c.dat` de esa instalación. **También necesitas el EXE en la Vita**, aunque instales el VPK. |
 | Compilador de shaders | Tu módulo `libshacccg.suprx` instalado en **`ur0:data/libshacccg.suprx`**. vitaGL lo necesita; no se distribuye aquí. |
@@ -41,7 +41,7 @@ Debe coincidir con el hash anterior (mayúsculas/minúsculas no importan). Conse
 
 ### Instalación paso a paso
 
-1. Descarga `Touhou123Vita-beta-0.3.3.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
+1. Descarga `Touhou123Vita-beta-0.3.4.vpk` de la release e instálalo con VitaShell. Antes de actualizar, haz una copia de seguridad de tus perfiles y de la carpeta de datos.
 2. En VitaShell, crea **`ux0:data/touhou123vita/`** y copia directamente dentro los cuatro archivos obligatorios de tu instalación legal. No los dejes dentro de otra subcarpeta ni dentro de un ZIP.
 3. Comprueba que tu módulo de shaders está en **`ur0:data/libshacccg.suprx`** (es `ur0:`, no `ux0:`).
 4. Abre **Touhou12.3Vita Hisoutensoku** desde LiveArea. La carga inicial puede tardar; esta alpha no garantiza cargas rápidas ni rendimiento constante.
@@ -100,7 +100,7 @@ Esta configuración coincide con los archivos locales y la traducción de rutas 
 | L | Cambiar la carta seleccionada | S |
 | R | Usar la carta seleccionada cuando se cumplan sus condiciones | D |
 | START | Pausa del combate; no equivale a Escape en todos los menús | Q |
-| SELECT | Sin acción individual asignada por el port | — |
+| SELECT (pulsar y soltar) | Abre el menú MODS (fuentes), encima del juego | Atajo propio del port |
 | START + SELECT, mantener 2 segundos | Salir de la ejecución y guardar diagnóstico | Atajo propio del port |
 | Sticks analógicos y superficies táctiles | Sin asignación | — |
 
@@ -115,9 +115,30 @@ Puedes sustituir cualquier imagen del juego por un PNG tuyo: ponlo en `ux0:data/
 
 El repositorio no incluye ninguna imagen. El VPK de un release puede traer las suyas en `app0:assets/override/`; las de tu carpeta tienen prioridad. Para volver a las originales del VPK, borra tu carpeta.
 
+### Menú MODS: fuentes
+
+Pulsa y suelta **SELECT** en cualquier momento para abrir el menú MODS encima del juego. **← / →** elige la fuente (con una muestra), **×** la aplica y **○** cierra; el juego no recibe las teclas mientras el menú está abierto. La elección se guarda en `ux0:data/touhou123vita/mods.ini`.
+
+- **Original** es la fuente normal del juego (o la del parche inglés).
+- El VPK trae 15 fuentes libres (licencia OFL, en `app0:assets/fuentes/licencias/`).
+- Puedes añadir las tuyas: copia archivos `.ttf` a `ux0:data/touhou123vita/fuentes/` (un `_` en el nombre se muestra como espacio).
+
+La fuente elegida ocupa el mismo hueco que la original, así que ningún texto se mueve; en las fuentes muy anchas, las letras más anchas (M, W) se estrechan un poco. El texto japonés sigue con Noto. Algunos textos se dibujan una sola vez: para verlos con la fuente nueva, sal de esa pantalla y vuelve a entrar, o reinicia el juego.
+
+### Juego en red por Wi-Fi
+
+Probado entre dos Vitas conectadas al mismo router: conexión, selección de personaje y escenario y pelea (59 FPS). **No se ha probado contra el juego en PC** ni por internet. Los dos jugadores necesitan el port y sus propios archivos.
+
+1. En las dos Vitas, crea el archivo vacío `ux0:data/touhou123vita/wifi.txt`.
+2. En la Vita que se une (cliente), crea `ux0:data/touhou123vita/peer-ip.txt` con la IP de la otra Vita y el puerto del servidor, por ejemplo `192.168.1.50:10800`. La IP se ve en los ajustes de Wi-Fi de la otra consola (red conectada). Con este archivo no hace falta teclear la dirección en el juego.
+3. Servidor: *Vs Network → Server Setup*, confirma el puerto y espera.
+4. Cliente: *Vs Network → Assign IP/Port and Connect to Server*, confirma y responde **Yes** a *Play a match?*
+
+El modo ad hoc (`adhoc.txt`, sin router) está escrito pero no se ha probado.
+
 ### Estado y solución de problemas
 
-Es una **beta**, no un port terminado. Medido en una PS Vita real (FW 3.65): menús y combates a 60 FPS (99 % de los fotogramas en 10 minutos de pelea), carga de un combate en unos 24 s. Práctica, VS CPU y Replay funcionan; Story arranca y muestra sus diálogos; completar Story/Arcade no está verificado. Netplay (ad hoc) está implementado pero sin probar entre dos Vitas; dos jugadores locales, sticks y táctil no están soportados. Vita3K no es una plataforma de juego soportada.
+Es una **beta**, no un port terminado. Medido en una PS Vita real (FW 3.65): menús y combates a 60 FPS (99 % de los fotogramas en 10 minutos de pelea), carga de un combate en unos 24 s. Práctica, VS CPU y Replay funcionan; Story arranca y muestra sus diálogos; completar Story/Arcade no está verificado. Netplay por Wi-Fi probado entre dos Vitas (ver arriba); ad hoc sin probar; dos jugadores locales, sticks y táctil no están soportados. Vita3K no es una plataforma de juego soportada.
 
 **Archivos opcionales** en `ux0:data/touhou123vita/` (vacíos; basta con que existan):
 
@@ -148,7 +169,7 @@ This fan project is not affiliated with **Team Shanghai Alice, Twilight Frontier
 | Requirement | Details |
 |---|---|
 | Console | A homebrew-enabled PS Vita (HENkaku/Ensō as appropriate for your setup), with VitaShell to install the VPK and transfer files. |
-| Port | [Touhou123Vita beta 0.3.3](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.3-beta). Installing this VPK does not require VitaSDK or compiling the port. |
+| Port | [Touhou123Vita beta 0.3.4](https://github.com/Botarguirix/Touhou123Vita/releases/tag/v0.3.4-beta). Installing this VPK does not require VitaSDK or compiling the port. |
 | Game | Your lawful copy of **Touhou 12.3: Hisoutensoku, original Japanese version 1.10a**. Version 1.01 and modified executables are not compatible inputs. |
 | Required files | `th123.exe`, `th123a.dat`, `th123b.dat` and `th123c.dat` from that installation. **The EXE must also be copied to the Vita**, even when using the prebuilt VPK. |
 | Shader compiler | Your own `libshacccg.suprx` at **`ur0:data/libshacccg.suprx`**, required by vitaGL; not supplied here. |
@@ -170,7 +191,7 @@ Keep the original 1.10a executable; do not replace it with an English patch laun
 
 ### Installation
 
-1. Download `Touhou123Vita-beta-0.3.3.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
+1. Download `Touhou123Vita-beta-0.3.4.vpk` from the release and install it with VitaShell. Back up your profiles and data directory before updating.
 2. Create **`ux0:data/touhou123vita/`** and copy the four required files from your lawful game installation directly into it. Do not put them in an extra subfolder or ZIP archive.
 3. Verify your shader compiler is at **`ur0:data/libshacccg.suprx`** (`ur0:`, not `ux0:`).
 4. Launch **Touhou12.3Vita Hisoutensoku** from LiveArea. Initial loading may take a while; this alpha does not guarantee fast loading or consistent performance.
@@ -227,7 +248,7 @@ This setup matches the local files and the port's path translation. **Unlocking 
 | L | Change selected card | S |
 | R | Use selected card when its conditions are met | D |
 | START | Pause during combat; does not act as Escape in every menu | Q |
-| SELECT | No individual action assigned by the port | — |
+| SELECT (press and release) | Opens the MODS menu (fonts) on top of the game | Port shortcut |
 | START + SELECT, hold for 2 seconds | Exit the run and write diagnostics | Port shortcut |
 | Analog sticks and touch surfaces | Not mapped | — |
 
@@ -242,9 +263,30 @@ Any game image can be replaced with a PNG of your own: put it in `ux0:data/touho
 
 The repository ships no images. A release VPK may carry its own in `app0:assets/override/`; yours take priority. Delete your folder to go back to the VPK's.
 
+### MODS menu: fonts
+
+Press and release **SELECT** at any time to open the MODS menu on top of the game. **← / →** picks a font (with a sample), **×** applies it and **○** closes; the game gets no keys while the menu is open. The choice is saved in `ux0:data/touhou123vita/mods.ini`.
+
+- **Original** is the game's normal font (or the English patch's).
+- The VPK ships 15 free fonts (OFL licence, in `app0:assets/fuentes/licencias/`).
+- You can add your own: copy `.ttf` files to `ux0:data/touhou123vita/fuentes/` (a `_` in the name is shown as a space).
+
+The chosen font takes the original's slot, so no text moves; with very wide fonts the widest letters (M, W) are narrowed a little. Japanese text keeps Noto. Some text is drawn only once: leave that screen and come back, or restart the game, to see it in the new font.
+
+### Netplay over Wi-Fi
+
+Tested between two Vitas on the same router: connection, character and stage select, and a fight (59 FPS). **Not tested against the PC game** nor over the internet. Both players need the port and their own files.
+
+1. On both Vitas, create the empty file `ux0:data/touhou123vita/wifi.txt`.
+2. On the Vita that joins (client), create `ux0:data/touhou123vita/peer-ip.txt` with the other Vita's IP and the server's port, for example `192.168.1.50:10800`. The IP is shown in the Wi-Fi settings of the other console (connected network). With this file there is no need to type the address in the game.
+3. Server: *Vs Network → Server Setup*, confirm the port and wait.
+4. Client: *Vs Network → Assign IP/Port and Connect to Server*, confirm and answer **Yes** to *Play a match?*
+
+Ad hoc mode (`adhoc.txt`, no router) is written but untested.
+
 ### Status and troubleshooting
 
-This is a **beta**, not a finished port. Measured on a real PS Vita (FW 3.65): menus and fights at 60 FPS (99 % of the frames over 10 minutes of fighting), about 24 s to load a fight. Practice, VS CPU and Replay work; Story starts and shows its dialogue; finishing Story/Arcade is unverified. Netplay (ad hoc) is implemented but untested between two Vitas; local two-player mode, analog sticks and touch are unsupported. Vita3K is not a supported play platform.
+This is a **beta**, not a finished port. Measured on a real PS Vita (FW 3.65): menus and fights at 60 FPS (99 % of the frames over 10 minutes of fighting), about 24 s to load a fight. Practice, VS CPU and Replay work; Story starts and shows its dialogue; finishing Story/Arcade is unverified. Netplay over Wi-Fi tested between two Vitas (see above); ad hoc untested; local two-player mode, analog sticks and touch are unsupported. Vita3K is not a supported play platform.
 
 **Optional files** in `ux0:data/touhou123vita/` (empty; they only need to exist):
 
