@@ -87,7 +87,7 @@ Objetivo: **60 FPS sostenidos en pelea**, medidos en Vita real con el trace. **E
 
 ### P2 — Cobertura de modos (v1 offline)
 
-**Estado (dic 2026), según las pruebas del usuario en la Vita:** Arcade y Story se completan sin problemas; los mazos se editan y se guardan; los replays se graban y se guardan. El único fallo visto (la capa de un personaje) se resolvió quitando esa textura. Quedan: el barrido sistemático de los 20 personajes y de todos los escenarios, y los replays de PC (determinismo x87).
+**Estado (dic 2026), según las pruebas del usuario en la Vita:** Arcade y Story se completan sin problemas; los mazos se editan y se guardan; los replays se graban y se guardan. El único fallo visto (la capa de un personaje) se resolvió quitando esa textura. **Barrido de los 20 personajes (22 dic 2026, v0.3.2, `tools/vita_roster_sweep.sh`):** cada uno en Práctica contra el muñeco, en una ejecución limpia. Los 20 cargan y pelean sin errores en el trace (fallos del invitado, memoria de GPU, texturas) y van a 58,8–59,7 FPS. Quedan: el barrido de todos los escenarios y los replays de PC (determinismo x87).
 
 Matriz de pruebas por modo, personaje y escenario, ejecutada en Vita3K y repartida entre las 5 Vitas.
 
