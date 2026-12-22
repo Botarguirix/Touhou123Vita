@@ -136,7 +136,8 @@ void render_keyboard_state(uint8_t dik[256]) {
     } else {
         held_since = 0;
     }
-    dik_state_from_vita_buttons(pad.buttons, dik);
+    /* v36: the MODS menu (SELECT) takes the pad while it is open */
+    dik_state_from_vita_buttons(mods_menu_input(pad.buttons) ? 0 : pad.buttons, dik);
 }
 #else
 static SDL_Window *window;
@@ -1085,6 +1086,7 @@ void render_present(void) {
     glClearColor(clear[0], clear[1], clear[2], clear[3]);
     }
 #endif
+    mods_menu_draw(); /* v36: over the frame, when open */
     {
         uint64_t s0 = platform_ticks_us();
         platform_swap();

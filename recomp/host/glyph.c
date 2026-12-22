@@ -23,7 +23,7 @@ static FT_Library library;
 static FT_Face face;
 /* v32: extra faces from memory (the English patch's TTF fonts); index 1.. here, 0 is the
    main face. Their data must stay alive: FreeType reads it on every glyph. */
-enum { MAX_EXTRA = 4 };
+enum { MAX_EXTRA = 40 }; /* the patch's 3 TTF and the MODS menu's fonts (v36) */
 static FT_Face extra[MAX_EXTRA];
 static char extra_name[MAX_EXTRA][64];
 static unsigned extra_count;
@@ -60,6 +60,23 @@ int glyph_add_memory_face(const char *family,const uint8_t *data,uint32_t size) 
             if (FT_Select_Charmap(f,FT_ENCODING_UNICODE)) FT_Select_Charmap(f,FT_ENCODING_APPLE_ROMAN);
             extra[extra_count]=f;
             snprintf(extra_name[extra_count],sizeof extra_name[0],"%s",family ? family : f->family_name);
+            id=(int)++extra_count;
+        }
+    }
+    pthread_mutex_unlock(&lock);return id;
+}
+/* v36: a face from a file (the MODS menu's fonts); FreeType reads the file as it needs it. */
+int glyph_add_file_face(const char *path,const char *name) {
+    pthread_mutex_lock(&lock);
+    int id=-1;
+    for (unsigned i=0;i<extra_count && id<0;++i)
+        if (!strcmp(extra_name[i],name)) id=(int)i+1; /* already loaded */
+    if (id<0 && library && extra_count<MAX_EXTRA) {
+        FT_Face f=NULL;
+        if (!FT_New_Face(library,path,0,&f)) {
+            if (FT_Select_Charmap(f,FT_ENCODING_UNICODE)) FT_Select_Charmap(f,FT_ENCODING_APPLE_ROMAN);
+            extra[extra_count]=f;
+            snprintf(extra_name[extra_count],sizeof extra_name[0],"%s",name);
             id=(int)++extra_count;
         }
     }
@@ -123,6 +140,56 @@ static Entry *raster(int height,int weight,uint16_t code,int face_id) {
     }
     return entry;
 }
+/* v36: the MODS menu's font drawn in place of the original one without moving any text:
+   scaled so that its 'H' is as tall as the original's, but smaller when its widest letter
+   would not fit in the original's character cell; it advances like the original. */
+static FT_Face face_by_id(int id) { return id>0 && id<=(int)extra_count ? extra[id-1] : face; }
+static int request(FT_Face f,int h) {
+    FT_Size_RequestRec r={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,0,(FT_Long)(h<0 ? -h:h)*64,0,0};
+    return FT_Request_Size(f,&r);
+}
+static long cap_height(FT_Face f,int h) { /* 26.6 */
+    if (request(f,h) || FT_Load_Char(f,'H',FT_LOAD_NO_BITMAP)) return 0;
+    return f->glyph->metrics.height;
+}
+static long advance26(FT_Face f,int h,uint16_t code) {
+    if (request(f,h) || FT_Get_Char_Index(f,code)==0 || FT_Load_Char(f,code,FT_LOAD_NO_BITMAP)) return -1;
+    return f->glyph->advance.x;
+}
+uint32_t glyph_gray4_fit(int height,int weight,uint16_t code,int face_id,int ref_id,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
+    static struct { int height, face, ref, fitted; } memo[64];
+    static unsigned memo_n;
+    int h=height ? height:16, fitted=0, cell=0;
+    pthread_mutex_lock(&lock);
+    for (unsigned i=0;i<memo_n && !fitted;++i)
+        if (memo[i].height==h && memo[i].face==face_id && memo[i].ref==ref_id) fitted=memo[i].fitted;
+    FT_Face f=face_by_id(face_id), r=face_by_id(ref_id);
+    if (!f || !r) { pthread_mutex_unlock(&lock); return UINT32_MAX; }
+    if (!fitted) {
+        long ref_cap=cap_height(r,h), cap=cap_height(f,h);
+        fitted=cap>0 && ref_cap>0 ? (int)((long long)h*ref_cap/cap) : h;
+        /* the game draws every character in a cell as wide as the original one (MS Gothic,
+           or the patch's monospaced font): the widest letter of the chosen font must fit
+           in it, or the next cell cuts it ('Ascension' came out as 'Pscension') */
+        long ref_n=advance26(r,h,'n');
+        for (int k=0;k<8 && ref_n>0;++k) {
+            long widest=0;
+            for (const char *p="MWmAw";*p;++p) { long a=advance26(f,fitted,(uint16_t)*p); if (a>widest) widest=a; }
+            if (widest<=0 || widest<=ref_n) break;
+            fitted=(int)((long long)fitted*ref_n/widest);
+        }
+        if (!fitted) fitted=h;
+        if (memo_n<64) memo[memo_n++]=(typeof(memo[0])){h,face_id,ref_id,fitted};
+    }
+    long adv=advance26(r,h,code);
+    if (adv<0) adv=advance26(r,h,'n');
+    cell=adv>0 ? (int)((adv+32)>>6) : 0;
+    pthread_mutex_unlock(&lock);
+    uint32_t got=glyph_gray4_face(fitted,weight,code,face_id,gm,buf,size); /* fitted keeps the sign of height */
+    if (got!=UINT32_MAX && cell) gm->cell_inc_x=(int16_t)cell;
+    return got;
+}
+
 /* v35: TEXTMETRIC numbers of a face at a size (ascent, descent, average and maximum width),
    for GetTextMetricsA when the English patch's fonts are selected. 0 if unavailable. */
 int glyph_face_metrics(int height,int face_id,int out[4]) {
