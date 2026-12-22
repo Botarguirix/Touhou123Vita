@@ -24,6 +24,7 @@ Son archivos vacíos salvo `pad-cmd.txt`. En la Vita no cambian nada si no exist
 |---|---|
 | `tty.txt` | Cada línea del registro sale también por `sceClibPrintf`. Vita3K la escribe en su log al momento: sus archivos solo llegan al PC al cerrarse, así que `recomp-trace.log` no se puede leer mientras el juego corre. |
 | `pad-remote.txt` | Activa el mando por archivo. El juego lee `pad-cmd.txt` cada 10 fotogramas y lo borra. Cada línea es `BOTÓN fotogramas` (CROSS, CIRCLE, SQUARE, TRIANGLE, UP, DOWN, LEFT, RIGHT, L, R, START, SELECT; se combinan con `+`), `WAIT n` o `SHOT`. |
+| `sync-log.txt` | Cada 30 fotogramas de pelea escribe en el registro el fotograma, la vida y la posición de los dos personajes. Comparando los registros de las dos máquinas se sabe si vieron la misma pelea. |
 | `buffers2.txt`, `v3k-delay.txt` | Doble búfer de pantalla, o 1 s de espera antes de la primera llamada GL. Se probaron contra el cuelgue del logo de vitaGL; con la vitaGL sin logo no hacen falta. |
 
 **Sin imagen.** No hay forma de ver la pantalla de Vita3K mientras la sesión de Windows está bloqueada:
@@ -41,3 +42,11 @@ Por eso el cliente se maneja a ciegas, con las mismas secuencias que en una Vita
    - Vita3K informa como dirección propia la del adaptador virtual de WSL (172.27.x.x), pero envía y recibe por la red normal del PC.
 4. Servidor: *Vs Network → Server Setup*.
 5. Cliente, por `pad-cmd.txt`: × en el título, ↓×4, ×, ↓, y luego × cada 3 s varias veces. Así se pasa el diálogo de la dirección y se responde *Play a match? → Yes*.
+
+## Resultado de sincronía (2026-12-22)
+
+Partida completa, la .74 (Reimu) contra Vita3K (Sanae), hasta el K.O. Con `sync-log.txt` en los dos lados, los dos registros coinciden en los **252 instantes que registraron ambos** (vida y posición de los dos personajes, en dos asaltos y sus transiciones): **no hubo desincronización**.
+
+Problemas de Vita3K encontrados por el camino:
+- A veces se cierra solo al arrancar, sin dejar error. Conviene lanzarlo con `Start-Process` de PowerShell y comprobar que sigue vivo; un bucle de reintentos en bash llegó a dejar varias copias abiertas a la vez.
+- La cola de `pad-cmd.txt` sigue en memoria aunque se borre el archivo: no metas ○ en las pulsaciones al azar, que en la selección de personaje cancela la conexión.
