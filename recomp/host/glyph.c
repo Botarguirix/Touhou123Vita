@@ -74,7 +74,11 @@ int glyph_find_face(const char *family) {
     pthread_mutex_unlock(&lock);return id;
 }
 static Entry *raster(int height,int weight,uint16_t code,int face_id) {
-    FT_Face face=face_id>0 && face_id<=(int)extra_count ? extra[face_id-1] : face;
+    /* v35: a local named 'face' would be in scope in its own initialiser, so the main face
+       (Noto, id 0) came from an uninitialised value and FT_Request_Size crashed (any text
+       that fell back to Noto with the English patch, th123e-fonts-off.txt, layout off) */
+    FT_Face main_face=face;
+    FT_Face face=face_id>0 && face_id<=(int)extra_count ? extra[face_id-1] : main_face;
     if (height < -4096 || height > 4096 || (code>=0xd800 && code<=0xdfff)) return NULL;
     int h=height ? height:16;
     FT_Size_RequestRec request={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,
@@ -118,6 +122,25 @@ static Entry *raster(int height,int weight,uint16_t code,int face_id) {
             entry->pixels[y*pitch+x]=curve[row[x]];
     }
     return entry;
+}
+/* v35: TEXTMETRIC numbers of a face at a size (ascent, descent, average and maximum width),
+   for GetTextMetricsA when the English patch's fonts are selected. 0 if unavailable. */
+int glyph_face_metrics(int height,int face_id,int out[4]) {
+    pthread_mutex_lock(&lock);
+    FT_Face f=face_id>0 && face_id<=(int)extra_count ? extra[face_id-1] : face;
+    int h=height ? height:16, ok=0;
+    FT_Size_RequestRec request={h<0 ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM,
+                               0,(FT_Long)(h<0 ? -h:h)*64,0,0};
+    if (f && !FT_Request_Size(f,&request)) {
+        out[0]=(int)((f->size->metrics.ascender+32)>>6);
+        out[1]=(int)((-f->size->metrics.descender+32)>>6);
+        out[3]=(int)((f->size->metrics.max_advance+32)>>6);
+        out[2]=out[3];
+        if (!FT_Load_Char(f,'x',FT_LOAD_NO_BITMAP)) out[2]=(int)((f->glyph->advance.x+32)>>6);
+        ok=1;
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
 }
 uint32_t glyph_gray4(int height,int weight,uint16_t code,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
     return glyph_gray4_face(height,weight,code,0,gm,buf,size);

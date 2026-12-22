@@ -306,15 +306,28 @@ API(GetTextMetricsA) {
     int height, weight;
     current_font(ARG(c, 0), &height, &weight);
     int cell = height < 0 ? -height * 1448 / 1000 : height ? height : 16; /* em -> cell (1160+288)/1000 */
-    int ascent = cell * 1160 / 1448;
+    int ascent = cell * 1160 / 1448, avg = (cell * 1000 / 1448) / 2, maxw = cell * 1000 / 1448;
+    /* v35: with one of the English patch's fonts selected, its own numbers (the game
+       spaced its characters by Noto's half width while drawing wider MonoSpatial glyphs:
+       the deck editor's Equip / Total column ran together) */
+    pthread_mutex_lock(&font_lock);
+    int face = font_face_of(*dc_font(ARG(c, 0)));
+    pthread_mutex_unlock(&font_lock);
+    int fm[4];
+    if (face > 0 && glyphs_ready() && glyph_face_metrics(height, face, fm)) {
+        ascent = fm[0];
+        cell = fm[0] + fm[1];
+        avg = fm[2];
+        maxw = fm[3];
+    }
     uint32_t tm = ARG(c, 1);
     memset(G(tm), 0, 56);
     wr32(tm + 0, (uint32_t)cell);
     wr32(tm + 4, (uint32_t)ascent);
     wr32(tm + 8, (uint32_t)(cell - ascent));
     wr32(tm + 12, (uint32_t)(height < 0 ? cell + height : 0)); /* internal leading */
-    wr32(tm + 20, (uint32_t)((cell * 1000 / 1448) / 2));        /* half-width average */
-    wr32(tm + 24, (uint32_t)(cell * 1000 / 1448));
+    wr32(tm + 20, (uint32_t)avg);                              /* half-width average */
+    wr32(tm + 24, (uint32_t)maxw);
     wr32(tm + 28, (uint32_t)weight);
     wr8(tm + 45, 0x20); wr8(tm + 46, 0xFC); wr8(tm + 47, 0x3F); wr8(tm + 48, 0x20); /* first/last/default/break */
     wr8(tm + 52, 128);                                           /* SHIFTJIS_CHARSET */
@@ -346,8 +359,22 @@ API(GetGlyphOutlineA) {
     /* the patch's hook converts with MultiByteToWideChar and draws its own font: single
        bytes as Latin-1 there; double-byte (Japanese) text, or a glyph that font lacks,
        stays with Noto */
-    if (face > 0 && ch <= 0xFF)
-        r = glyph_gray4_face(height, weight, (uint16_t)ch, face, &m, out, out ? size : 0);
+    int blank = 0;
+    if (face > 0 && ch <= 0xFF) {
+        /* v35, as the patch's hook (0x657822FA): a space takes the box of 'l' (and is blank),
+           a character the font lacks the box of 'A' (blank too) */
+        uint16_t code = ch == 0x20 ? 'l' : (uint16_t)ch;
+        blank = ch == 0x20;
+        r = glyph_gray4_face(height, weight, code, face, &m, out, out ? size : 0);
+        if (r == 0xFFFFFFFFu || !m.black_box_x || !m.black_box_y) {
+            r = glyph_gray4_face(height, weight, 'A', face, &m, out, out ? size : 0);
+            blank = 1;
+        }
+        if (blank && out && r != 0xFFFFFFFFu) memset(out, 0, r);
+    } else if (face > 0) {
+        /* double-byte (Japanese) text: the hook draws it in MS Gothic 2 px smaller */
+        r = glyph_gray4(height > 2 ? height - 2 : height, weight, wide, &m, out, out ? size : 0);
+    }
     if (r == 0xFFFFFFFFu)
         r = glyph_gray4(height, weight, wide, &m, out, out ? size : 0);
     /* GDI reports blank glyphs (spaces) as a 1x1 box with no bits; the game divides
