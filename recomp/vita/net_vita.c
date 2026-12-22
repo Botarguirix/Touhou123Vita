@@ -32,6 +32,8 @@ enum { M_HELLO = 1, M_REQUEST, M_LEAVE, M_DENY, M_CANCEL, M_ACCEPT, M_ESTABLISHE
 
 static int mode_adhoc = -1, mode_wifi;
 static uint32_t manual_peer; /* peer-ip.txt (Wi-Fi mode): where every datagram goes, network order */
+static uint16_t manual_port; /* v37: "ip:port" there: that port too (network order), 0 = the game's */
+static volatile uint16_t game_dst_port; /* the port the game last sent to (network order) */
 static int net_ready;
 static int sockets[MAX_SOCKETS];   /* SceNet socket ids, -1 = free */
 static volatile int shut[MAX_SOCKETS];
@@ -54,10 +56,15 @@ int net_enabled(void) {
         FILE *p = mode_wifi ? fopen("ux0:data/touhou123vita/peer-ip.txt", "rb") : NULL;
         if (p) {
             char text[64] = "";
-            unsigned a, b, c, d;
-            if (fgets(text, sizeof text, p) && sscanf(text, "%u.%u.%u.%u", &a, &b, &c, &d) == 4 && (a | b | c | d) < 256) {
+            unsigned a, b, c, d, port = 0;
+            if (fgets(text, sizeof text, p) && sscanf(text, "%u.%u.%u.%u:%u", &a, &b, &c, &d, &port) >= 4 && (a | b | c | d) < 256) {
                 manual_peer = a | b << 8 | c << 16 | d << 24;
-                trace("# net: every datagram goes to %u.%u.%u.%u (peer-ip.txt), whatever address the game is given", a, b, c, d);
+                /* v37: "192.168.1.74:17595" also fixes the port, for the client: the server keeps
+                   the port of its last session and the client's menu offers another one */
+                if (port && port < 65536) manual_port = (uint16_t)(port >> 8 | (port & 255) << 8);
+                trace("# net: every datagram goes to %u.%u.%u.%u%s (peer-ip.txt), whatever address the game is given", a, b, c, d,
+                      manual_port ? " and the port written there" : "");
+                if (manual_port) trace("# net: peer port %u", port);
             } else {
                 trace("# net: peer-ip.txt does not hold an address like 192.168.1.50");
             }
@@ -271,6 +278,7 @@ int net_send(int s, const void *data, int len, uint32_t addr_be, uint16_t port_b
     } else if (manual_peer) {
         game_dst = addr_be;
         dst = manual_peer;
+        if (manual_port) { game_dst_port = port_be; port_be = manual_port; }
     }
     SceNetSockaddrIn a;
     memset(&a, 0, sizeof a);
@@ -295,9 +303,13 @@ int net_recv(int s, void *buf, int len, uint32_t *addr_be, uint16_t *port_be) {
         if (r >= 0) {
             uint32_t ip = from.sin_addr.s_addr;
             if (mode_adhoc && paired && ip == peer_ip && game_dst) ip = game_dst; /* what the game expects */
-            else if (manual_peer && ip == manual_peer && game_dst) ip = game_dst;
+            uint16_t port = from.sin_port;
+            if (manual_peer && ip == manual_peer && game_dst) {
+                ip = game_dst;
+                if (manual_port && port == manual_port && game_dst_port) port = game_dst_port; /* the port it used */
+            }
             *addr_be = ip;
-            *port_be = from.sin_port;
+            *port_be = port;
             static unsigned got;
             if (got++ < 3) trace("# net: first datagrams received: %d bytes", r);
             return r;

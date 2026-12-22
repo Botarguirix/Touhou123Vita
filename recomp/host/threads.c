@@ -380,7 +380,11 @@ API(CreateThread) {
 #ifdef __vita__
     /* host stack for nested guest calls; 2 MiB each left too little for the 11th thread
        after vitaGL took its pools (EAGAIN on hardware) */
-    pthread_attr_setstacksize(&attr, 1u << 20);
+    /* v37: 1 MiB only for the threads with deep call chains (game logic, loaders); the
+       others get 512 KiB. With 1 MiB for all, the Vita's user memory was gone by the time
+       the netplay threads were created, and the network never started. */
+    int deep = start == 0x004083d0u || start == 0x00408410u || start == 0x0043e5e0u;
+    pthread_attr_setstacksize(&attr, deep ? 1u << 20 : 512u << 10);
 #else
     pthread_attr_setstacksize(&attr, 8u << 20);
 #endif
@@ -389,6 +393,16 @@ API(CreateThread) {
        memory until CreateThread failed (black screen after a few fights) */
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     int err = pthread_create(&t->host, &attr, thread_main, t);
+#ifdef __vita__
+    /* v37: the network threads (0x417210, 0x416030) are created last, when there was no
+       room left for another 1 MiB stack (EAGAIN): the netplay never sent a datagram.
+       Smaller stacks are enough for them; try those before giving up. */
+    for (size_t stack_size = 512u << 10; err == 11 /* EAGAIN */ && stack_size >= 128u << 10; stack_size /= 2) {
+        pthread_attr_setstacksize(&attr, stack_size);
+        err = pthread_create(&t->host, &attr, thread_main, t);
+        trace("CreateThread(start=%08x): retried with a %u KiB host stack -> %d", start, (unsigned)(stack_size >> 10), err);
+    }
+#endif
     pthread_attr_destroy(&attr);
     if (err) {
         trace("CreateThread(start=%08x): pthread_create failed (%d)", start, err);

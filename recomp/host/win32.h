@@ -67,6 +67,8 @@ void render_draw_stats(char *out, size_t size, int reset); /* render_gl.c: DrawP
 void vprof_set_game(Cpu *c);
 void vprof_window(uint64_t from, uint64_t to, uint64_t work);
 void dat_reader_init(void);  /* dat_reader.c: native DAT read + XOR (0x41C1F0) */
+int mods_menu_input(uint32_t buttons); /* mods_menu.c: 1 while the MODS menu takes the pad */
+void mods_menu_draw(void);            /* mods_menu.c: inside the GL context, before the swap */
 void vprof_unregister(Cpu *c); /* a finished guest thread frees its profiler slot */
 void vprof_register(Cpu *c, uint32_t tag); /* vprof.c: sampling profiler (prof.txt) */         /* stats.txt (Vita) / always (PC): per-call timing of Win32 and COM calls for the trace summary; off = no timer reads in the call path */
 int host_nosound(void);      /* nosound.txt (Vita) / T123_NOSOUND (PC): no audio output, mixing or music decoding */
