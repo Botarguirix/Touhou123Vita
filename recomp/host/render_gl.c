@@ -67,7 +67,12 @@ static int platform_init(uint32_t width, uint32_t height) {
     /* Triple buffering (before vglInit): with two buffers and vsync a logic step of 17 ms
        missed the 16.7 ms vblank and waited until 33 ms, which also tripped the frame skip
        (heartbeats showed ~58 steps but only ~42 frames drawn per second). */
-    vglSetDisplayBufferCount(3);
+    {   /* buffers2.txt: double buffering (v39: the first glClear hung in Vita3K with 3) */
+        FILE *b2 = fopen("ux0:data/touhou123vita/buffers2.txt", "rb");
+        if (b2) fclose(b2);
+        vglSetDisplayBufferCount(b2 ? 2 : 3);
+        if (b2) trace("# display: 2 buffers (buffers2.txt)");
+    }
     {
         FILE *rf = fopen("ux0:data/touhou123vita/res.txt", "rb");
         int want = 0;
@@ -102,8 +107,16 @@ static int platform_init(uint32_t width, uint32_t height) {
     trace("# after vitaGL: %s", memory);
     platform_display_taken();
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_DIGITAL);
+    trace("# boot: pad ready");
+    {   /* v39: v3k-delay.txt waits 1 s before the first GL call: in Vita3K the first glClear
+           sometimes never returned (a race in the emulator's GXM; slower runs got past it) */
+        FILE *d = fopen("ux0:data/touhou123vita/v3k-delay.txt", "rb");
+        if (d) { fclose(d); platform_sleep_ms(1000); trace("# boot: waited 1 s (v3k-delay.txt)"); }
+    }
     glClearColor(0, 0, 0, 1);
+    trace("# boot: clear");
     glClear(GL_COLOR_BUFFER_BIT);
+    trace("# boot: viewport");
     glViewport(VIEW_X, 0, VIEW_W, VITA_H);
     /* vitaGL does not clip to the viewport: keep sprites that slide in from outside the
        640x480 screen off the side bars */
@@ -301,6 +314,7 @@ int render_init(uint32_t width, uint32_t height) {
     glDisable(GL_CULL_FACE);
     glDisable(GL_LIGHTING);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    trace("# boot: GL state set");
     trace("# renderer: %s / %s", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
 #ifndef __vita__
     SDL_GL_MakeCurrent(window, NULL);

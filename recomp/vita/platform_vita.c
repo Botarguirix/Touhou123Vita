@@ -3,6 +3,7 @@
  * (recomp-result.txt and a BMP capture of the screen) for automated runs. */
 #include "win32.h"
 
+#include <psp2/kernel/clib.h>
 #include <psp2/display.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
@@ -200,6 +201,17 @@ uint64_t platform_ticks_us(void) { return sceKernelGetProcessTimeWide(); }
 void platform_sleep_ms(uint32_t ms) { sceKernelDelayThread(ms * 1000u); }
 
 void platform_log(const char *line) {
+    /* v39: <data>/tty.txt sends every trace line to the debug output too, which Vita3K
+       writes to its log at once (its files reach the PC only when they are closed) */
+    static int tty = -1;
+    if (tty < 0) {
+        char p[1100];
+        snprintf(p, sizeof p, "%s/tty.txt", host_data_dir);
+        FILE *t = fopen(p, "rb");
+        tty = t != NULL;
+        if (t) fclose(t);
+    }
+    if (tty) sceClibPrintf("T123| %s\n", line);
     if (!strncmp(line, "#   ", 4) || !strncmp(line, "GetProcAddress", 14) || !strncmp(line, "GetModuleHandleA", 16))
         return; /* per-call detail stays in the trace file; the screen shows milestones */
     snprintf(lines[line_count % LINES], COLS + 1, "%s", line);
