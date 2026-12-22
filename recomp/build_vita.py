@@ -28,7 +28,9 @@ CC = BIN / "arm-vita-eabi-gcc.exe"
 TITLE_ID, TITLE = "THSV12302", "Touhou12.3Vita Hisoutensoku"
 VITA_LIBS = ROOT / "artifacts/vita-libs"  # zlib 1.2.3 built by third_party/vita-libs/build.ps1 (T4)
 RUNTIME, HOST, VITA = ROOT / "recomp/runtime", ROOT / "recomp/host", ROOT / "recomp/vita"
-LIBS = ["-lvitaGL", "-lvitashark", "-lSceShaccCgExt", "-lmathneon", "-ltaihen_stub", "-lSceShaccCg_stub",
+# T123_VITAGL_DIR: a folder with another libvitaGL.a (Vita3K tests: one built with
+# NO_SPLASHSCREEN=1, see docs/VITA3K.md); the default is the one installed in VitaSDK.
+LIBS = ([f"-L{os.environ['T123_VITAGL_DIR']}"] if os.environ.get("T123_VITAGL_DIR") else []) + ["-lvitaGL", "-lvitashark", "-lSceShaccCgExt", "-lmathneon", "-ltaihen_stub", "-lSceShaccCg_stub",
         "-lSceKernelDmacMgr_stub", "-lSceGxm_stub", "-lSceCommonDialog_stub", "-lSceAppUtil_stub",
         "-lSceSysmodule_stub", "-lSceIme_stub", "-lSceAppMgr_stub", "-lSceDisplay_stub", "-lSceCtrl_stub", "-lSceAudio_stub", "-lSceSysmem_stub", "-lSceLibKernel_stub", "-lSceKernelThreadMgr_stub",
         "-lSceProcessmgr_stub", "-lScePower_stub", "-lSceNet_stub", "-lSceNetCtl_stub", "-lSceNetAdhocMatching_stub", "-lScePspnetAdhoc_stub", f"-L{VITA_LIBS / 'lib'}", "-lvorbisfile", "-lvorbis", "-logg", "-lfreetype", "-lpng", "-lz", "-lstdc++", "-lpthread", "-lm", "-lgcc", "-lpthread"]
