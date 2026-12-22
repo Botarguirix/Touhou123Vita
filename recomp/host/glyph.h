@@ -16,6 +16,9 @@ uint32_t glyph_gray4(int height, int weight, uint16_t code, GlyphMetrics *gm,
 int glyph_add_memory_face(const char *family, const uint8_t *data, uint32_t size);
 int glyph_find_face(const char *family);
 int glyph_face_metrics(int height, int face_id, int out[4]); /* ascent, descent, avg, max */
+int glyph_add_file_face(const char *path, const char *name);              /* v36: MODS fonts */
+uint32_t glyph_gray4_fit(int height, int weight, uint16_t code, int face_id, int ref_id,
+                         GlyphMetrics *gm, uint8_t *buf, uint32_t size);   /* face_id fitted to ref_id */
 uint32_t glyph_gray4_face(int height, int weight, uint16_t code, int face_id, GlyphMetrics *gm,
                           uint8_t *buf, uint32_t size);
 #endif
