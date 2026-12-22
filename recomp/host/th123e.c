@@ -263,6 +263,127 @@ static void hook_4050a0(Cpu *c) { /* 0x65782272: the text block (third argument)
     wr32(block + 0x114, 0x10);
 }
 
+/* -- phase 3b (v34): the rest of the DLL's hooks, as it runs them ------------------------------ */
+static void pop_args(Cpu *c, unsigned bytes) { c->esp.d += 4 + bytes; } /* return address + stdcall args */
+
+/* 0x6578218C, from 0x436753 (stdcall, 1 argument: the text object): the width of a text
+   box from its characters instead of "length x 8, at most 0x110". 7 px a character (5 when
+   the text has "<story>", plus 3), tags <...> not counted, "<a>" ends the count. */
+static void hook_text_width(Cpu *c) {
+    uint32_t obj = rd32(c->esp.d + 4);
+    uint32_t text = rd32(obj + 0x14) > 0xF ? rd32(obj + 4) : obj + 4; /* as the DLL tests it */
+    int story = 0;
+    for (uint32_t p = text; rd8(p) && !story; p++) {
+        static const char tag[] = "<story>";
+        unsigned k = 0;
+        while (tag[k] && rd8(p + k) == (uint8_t)tag[k]) k++;
+        story = !tag[k];
+    }
+    uint32_t per = story ? 5 : 7, extra = story ? 3 : 0, n = 0, p = text;
+    while (rd8(p)) {
+        if (rd8(p) != '<') { n++; p++; continue; }
+        uint32_t start = ++p;
+        while (rd8(p) && rd8(p) != '>') p++;
+        int closed = rd8(p) != 0;
+        if (rd8(start) == 'a' && p - start == 1) break; /* "<a>": the rest is not measured */
+        if (closed) p++;
+    }
+    c->eax.d = n * per + extra;
+    pop_args(c, 4);
+}
+
+/* 0x65781396, from the CRT's token splitter at 0x82112A (stdcall: the caller's frame and the
+   text): "\," is a literal comma when the comma is a separator (the backslash is removed and
+   the line shifted left up to its end); otherwise the separator bit of the character. */
+static void hook_csv_escape(Cpu *c) {
+    uint32_t frame = rd32(c->esp.d + 4), text = rd32(c->esp.d + 8), map = frame - 0x24;
+    uint8_t ch = rd8(text);
+    uint32_t bit;
+    if (ch == '\\' && rd8(text + 1) == ',' && (rd8(map + 5) & 0x10)) {
+        for (uint32_t d = text;; d++) {
+            uint8_t next = rd8(d + 1);
+            wr8(d, next);
+            if (!next || next == '\n' || next == '\r') break;
+        }
+        bit = 0;
+    } else {
+        bit = (uint32_t)(int32_t)(int8_t)rd8(map + (ch >> 3)) & (1u << (ch & 7));
+    }
+    c->edx.d = text;
+    c->eax.d = bit;
+    pop_args(c, 8);
+}
+
+/* 0x6578131A, from 0x40F5FF in place of "lea ecx, [esp+0x68]; call 0x40FC00" (append one
+   character): \' \" \\ and \, become the character itself, the backslash skipped; Shift-JIS
+   double bytes are left alone. Returns the (maybe advanced) text pointer, ret 0x18. */
+static int sjis_trail;
+static void hook_text_escape(Cpu *c) {
+    uint32_t sp = c->esp.d, text = rd32(sp + 4), frame_esp = rd32(sp + 8);
+    uint32_t a1 = rd32(sp + 12), a2 = rd32(sp + 16), a3 = rd32(sp + 20), a4 = rd32(sp + 24);
+    uint32_t ch = a4 & 0xFF;
+    if ((ch - 0x80u) <= 0x20u || ch > 0xDF) sjis_trail = 1;          /* lead byte */
+    else if (sjis_trail) sjis_trail = 0;                             /* its trail byte */
+    else if (ch == '\\') {
+        uint8_t next = rd8(text + 1);
+        if (next == '\'' || next == '"' || next == '\\' || next == ',') { a4 = (a4 & ~0xFFu) | next; text++; }
+    }
+    uint32_t args[4] = {a1, a2, a3, a4};
+    c->ecx.d = frame_esp + 0x68;
+    guest_invoke(c, 0x0040fc00u, 4, args);
+    c->eax.d = text;
+    c->esp.d = sp;
+    pop_args(c, 0x18);
+}
+
+/* 0x657813F6, in place of "call 0x411E20" at 0x4129F6 (eax: the text object): at least 2 in
+   +0x134 (then 1 in +0x124) before the original runs with the same arguments. */
+static void hook_text_spacing(Cpu *c) {
+    uint32_t obj = c->eax.d;
+    if (rd32(obj + 0x134) <= 1) { wr32(obj + 0x134, 2); wr32(obj + 0x124, 1); }
+    call_original(c, 0x00411e20u);
+}
+
+/* 0x657820F8, in place of the CRT sprintf at 0x81FE2A (cdecl): its fourth argument loses
+   its <...> tags first (as the DLL copies it: after a tag the next character is copied
+   without looking for another one). */
+static void hook_sprintf_tags(Cpu *c) {
+    uint32_t slot = c->esp.d + 16, src = rd32(slot), len = 0, has_tag = 0;
+    while (rd8(src + len)) { has_tag |= rd8(src + len) == '<'; len++; }
+    uint32_t buf = has_tag && len <= 0x3FE ? heap_alloc(0x400, 0) : 0;
+    if (buf) {
+        uint32_t s = src, d = buf;
+        for (;;) {
+            if (rd8(s) == '<') {
+                while (rd8(s) && rd8(s) != '>') s++;
+                if (rd8(s)) s++;
+            }
+            uint8_t ch = rd8(s);
+            wr8(d, ch);
+            if (!ch) break;
+            d++; s++;
+        }
+        wr32(slot, buf);
+    }
+    call_original(c, 0x0081fe2au);
+    if (buf) { wr32(slot, src); heap_free(buf); }
+}
+
+/* 0x657812F4, from the block at 0x44EEA3 (thiscall, 2 floats): the same virtual call
+   (vtable +0x1C) with the second coordinate moved by the DLL's constant at 0x657B19F8. */
+static void hook_text_position(Cpu *c) {
+    uint32_t self = c->ecx.d, sp = c->esp.d, a1 = rd32(sp + 4), a2 = rd32(sp + 8), kbits = rd32(DLLP(0x657b19f8u));
+    float y, k;
+    memcpy(&y, &a2, 4);
+    memcpy(&k, &kbits, 4);
+    y -= k;
+    uint32_t args[2] = {a1, 0};
+    memcpy(&args[1], &y, 4);
+    guest_invoke(c, rd32(rd32(self) + 0x1c), 2, args);
+    c->esp.d = sp;
+    pop_args(c, 8);
+}
+
 static int load_patch_code(void) {
     char path[1100];
     snprintf(path, sizeof path, "%s/th123e-layout-off.txt", host_data_dir);
@@ -303,6 +424,12 @@ static int load_patch_code(void) {
     guest_intercept(0x65782062u, hook_438500);
     guest_intercept(0x6578221au, hook_443ef0);
     guest_intercept(0x65782272u, hook_4050a0);
+    guest_intercept(0x6578218cu, hook_text_width);
+    guest_intercept(0x65781396u, hook_csv_escape);
+    guest_intercept(0x6578131au, hook_text_escape);
+    guest_intercept(0x657813f6u, hook_text_spacing);
+    guest_intercept(0x657820f8u, hook_sprintf_tags);
+    guest_intercept(0x657812f4u, hook_text_position);
     t123e_on = 1;
     trace("# th123e: code patches on (DLL image at guest %08x)", t123e_dll);
     return 1;
