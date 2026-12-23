@@ -21,4 +21,8 @@ uint32_t glyph_gray4_fit(int height, int weight, uint16_t code, int face_id, int
                          GlyphMetrics *gm, uint8_t *buf, uint32_t size);   /* face_id fitted to ref_id */
 uint32_t glyph_gray4_face(int height, int weight, uint16_t code, int face_id, GlyphMetrics *gm,
                           uint8_t *buf, uint32_t size);
+/* v42: face ids from here on are the console's own fonts (recomp/vita/pvf_vita.c):
+   bold, regular, narrow and serif. 'cap' is the height wanted for 'H', 'cell' the advance. */
+enum { GLYPH_SYSTEM_FACE = 1000 };
+uint32_t pvf_gray4(int style, int cap, int cell, uint16_t code, GlyphMetrics *gm, uint8_t *buf, uint32_t size);
 #endif
