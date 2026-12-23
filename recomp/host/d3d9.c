@@ -638,7 +638,12 @@ API(DrawPrimitiveUP) {
                       cols, bound->width, bound->dirty);            }
         }
     }
-    render_draw_up(ARG(c, 1), ARG(c, 2), ARG(c, 3), ARG(c, 4));
+    /* v43: the game's message window (330x74: "Connect to address...", "... is the address?")
+       lets the menu behind it show through, right under the digits of the address. Drawing
+       it four times leaves it almost opaque. */
+    const RenderTexture *tex = drawlog_texture ? &textures[com_index(drawlog_texture)] : NULL;
+    for (int i = tex && tex->width == 330 && tex->height == 74 ? 4 : 1; i > 0; i--)
+        render_draw_up(ARG(c, 1), ARG(c, 2), ARG(c, 3), ARG(c, 4));
     ret_stdcall(c, S_OK, 5);
 }
 

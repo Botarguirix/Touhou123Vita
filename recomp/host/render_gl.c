@@ -106,7 +106,7 @@ static int platform_init(uint32_t width, uint32_t height) {
     platform_memory_report(memory, sizeof memory);
     trace("# after vitaGL: %s", memory);
     platform_display_taken();
-    sceCtrlSetSamplingMode(SCE_CTRL_MODE_DIGITAL);
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); /* v43: the left stick too */
     trace("# boot: pad ready");
     {   /* v39: v3k-delay.txt waits 1 s before the first GL call: in Vita3K the first glClear
            sometimes never returned (a race in the emulator's GXM; slower runs got past it) */
@@ -188,7 +188,14 @@ static uint32_t remote_buttons(void) {
 void render_keyboard_state(uint8_t dik[256]) {
     SceCtrlData pad;
     memset(&pad, 0, sizeof pad);
+    pad.lx = pad.ly = 128;
     sceCtrlPeekBufferPositive(0, &pad, 1);
+    /* v43: the left stick works as the d-pad. Half way from the centre (128), so a worn stick
+       that rests off centre does nothing; both axes at once give the diagonals. */
+    if (pad.lx < 64) pad.buttons |= SCE_CTRL_LEFT;
+    if (pad.lx > 192) pad.buttons |= SCE_CTRL_RIGHT;
+    if (pad.ly < 64) pad.buttons |= SCE_CTRL_UP;
+    if (pad.ly > 192) pad.buttons |= SCE_CTRL_DOWN;
     pad.buttons |= remote_buttons();
     /* every change goes to the trace: the idle game left the title on its own on the
        Vita but not on PC, so check what the pad reports */
