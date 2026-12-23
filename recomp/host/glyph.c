@@ -162,6 +162,17 @@ static long advance26(FT_Face f,int h,uint16_t code) {
     return f->glyph->advance.x;
 }
 uint32_t glyph_gray4_fit(int height,int weight,uint16_t code,int face_id,int ref_id,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
+#ifdef __vita__
+    if (face_id>=GLYPH_SYSTEM_FACE) { /* a font of the console: same 'H' and cell as the original */
+        pthread_mutex_lock(&lock);
+        FT_Face o=face_by_id(ref_id);
+        int oh=height ? height:16;
+        long cap=o ? cap_height(o,oh):0, adv=o ? advance26(o,oh,code):-1;
+        if (o && adv<0) adv=advance26(o,oh,'n');
+        pthread_mutex_unlock(&lock);
+        return pvf_gray4(face_id-GLYPH_SYSTEM_FACE,(int)((cap+32)>>6),adv>0 ? (int)((adv+32)>>6):0,code,gm,buf,size);
+    }
+#endif
     static struct { int height, face, ref, fitted; } memo[64];
     static unsigned memo_n;
     int h=height ? height:16, fitted=0, cell=0;
@@ -229,6 +240,7 @@ uint32_t glyph_gray4(int height,int weight,uint16_t code,GlyphMetrics *gm,uint8_
     return glyph_gray4_face(height,weight,code,0,gm,buf,size);
 }
 uint32_t glyph_gray4_face(int height,int weight,uint16_t code,int face_id,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
+    if (face_id>=GLYPH_SYSTEM_FACE) return glyph_gray4_fit(height,weight,code,face_id,0,gm,buf,size);
     return glyph_gray4_scaled(height,weight,code,face_id,0x10000,gm,buf,size);
 }
 static uint32_t glyph_gray4_scaled(int height,int weight,uint16_t code,int face_id,int xscale,GlyphMetrics *gm,uint8_t *buf,uint32_t size) {
