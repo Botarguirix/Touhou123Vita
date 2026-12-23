@@ -32,7 +32,7 @@ RUNTIME, HOST, VITA = ROOT / "recomp/runtime", ROOT / "recomp/host", ROOT / "rec
 # NO_SPLASHSCREEN=1, see docs/VITA3K.md); the default is the one installed in VitaSDK.
 LIBS = ([f"-L{os.environ['T123_VITAGL_DIR']}"] if os.environ.get("T123_VITAGL_DIR") else []) + ["-lvitaGL", "-lvitashark", "-lSceShaccCgExt", "-lmathneon", "-ltaihen_stub", "-lSceShaccCg_stub",
         "-lSceKernelDmacMgr_stub", "-lSceGxm_stub", "-lSceCommonDialog_stub", "-lSceAppUtil_stub",
-        "-lSceSysmodule_stub", "-lSceIme_stub", "-lSceAppMgr_stub", "-lSceDisplay_stub", "-lSceCtrl_stub", "-lSceAudio_stub", "-lSceSysmem_stub", "-lSceLibKernel_stub", "-lSceKernelThreadMgr_stub",
+        "-lSceSysmodule_stub", "-lSceIme_stub", "-lScePvf_stub", "-lSceAppMgr_stub", "-lSceDisplay_stub", "-lSceCtrl_stub", "-lSceAudio_stub", "-lSceSysmem_stub", "-lSceLibKernel_stub", "-lSceKernelThreadMgr_stub",
         "-lSceProcessmgr_stub", "-lScePower_stub", "-lSceNet_stub", "-lSceNetCtl_stub", "-lSceNetAdhocMatching_stub", "-lScePspnetAdhoc_stub", f"-L{VITA_LIBS / 'lib'}", "-lvorbisfile", "-lvorbis", "-logg", "-lfreetype", "-lpng", "-lz", "-lstdc++", "-lpthread", "-lm", "-lgcc", "-lpthread"]
 
 

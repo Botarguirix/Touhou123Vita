@@ -65,6 +65,7 @@ static void save(void) {
 }
 static int face_of(unsigned i) { /* loads it the first time */
     if (!i || i >= font_count) return 0;
+    if (!fonts[i].path[0]) return fonts[i].face; /* a font of the console */
     if (!fonts[i].face && host_glyphs_ready()) {
         fonts[i].face = glyph_add_file_face(fonts[i].path, fonts[i].name);
         if (fonts[i].face < 0) trace("# mods: cannot load %s", fonts[i].path);
@@ -78,6 +79,11 @@ static void init(void) {
     done = 1;
     snprintf(fonts[0].name, sizeof fonts[0].name, "Original");
     font_count = 1;
+    static const char *const system_fonts[4] = {"Vita Negrita", "Vita Normal", "Vita Estrecha", "Vita Serif"};
+    for (int i = 0; i < 4; i++, font_count++) {
+        snprintf(fonts[font_count].name, sizeof fonts[0].name, "%s", system_fonts[i]);
+        fonts[font_count].face = GLYPH_SYSTEM_FACE + i;
+    }
     scan("app0:assets/fuentes");
     char dir[1100];
     snprintf(dir, sizeof dir, "%s/fuentes", host_data_dir);
